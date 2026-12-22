@@ -1,0 +1,30 @@
+[Unit]
+Description=Podhost agent (uprzywilejowane operacje na kontach i Quadlet)
+Documentation=man:podman-systemd.unit(5)
+After=network.target nss-user-lookup.target systemd-logind.service
+Wants=nss-user-lookup.target
+
+[Service]
+Type=simple
+User=root
+# Grupa podhost: gniazdo /run/podhost/agent.sock jest dostępne dla panelu.
+Group=podhost
+RuntimeDirectory=podhost
+RuntimeDirectoryMode=0750
+# Rejestr kont zarządzanych przez agenta: /var/lib/podhost-agent, tylko root.
+# Celowo poza /var/lib/podhost, do którego ma dostęp panel.
+StateDirectory=podhost-agent
+StateDirectoryMode=0700
+EnvironmentFile=-/etc/podhost/agent.env
+ExecStart=/usr/libexec/podhost/podhost-agent
+Restart=on-failure
+RestartSec=2
+# Agent zarządza kontami i plikami w /home, więc izolacja jest umiarkowana.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

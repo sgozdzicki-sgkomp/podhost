@@ -1,0 +1,42 @@
+#!/bin/sh
+# Wykonywany w kontenerze docelowej dystrybucji.
+set -eu
+
+case "$PKG" in
+  deb)
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    arch=$(dpkg --print-architecture)
+    apt-get install -y -qq /dist/podhost_*_"$arch".deb
+    ;;
+  rpm)
+    arch=$(uname -m)
+    dnf install -y -q /dist/podhost-*."$arch".rpm
+    ;;
+  *) echo "nieznany PKG=$PKG" >&2; exit 2 ;;
+esac
+
+echo "-- sprawdzam instalację"
+test -x /usr/bin/podhost-panel
+test -x /usr/libexec/podhost/podhost-agent
+test -f /usr/lib/systemd/system/podhost-agent.service
+test -f /usr/lib/systemd/system/podhost-panel.service
+test -f /etc/podhost/agent.env
+test -f /etc/podhost/panel.env
+getent passwd podhost >/dev/null
+getent group podhost >/dev/null
+test -d /var/lib/podhost
+podhost-panel --version
+/usr/libexec/podhost/podhost-agent --version
+podman --version
+
+echo "-- usuwam"
+case "$PKG" in
+  deb) apt-get remove -y -qq podhost ;;
+  rpm) dnf remove -y -q podhost ;;
+esac
+test ! -e /usr/bin/podhost-panel
+test ! -e /usr/libexec/podhost/podhost-agent
+# użytkownik systemowy celowo zostaje po usunięciu paczki
+getent passwd podhost >/dev/null
+echo "-- OK"

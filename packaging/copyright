@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: podhost
+
+Files: *
+Copyright: Podhost Maintainers
+License: Proprietary
+ TODO: wstaw właściwą licencję (np. GPL-3+, MIT) i zaktualizuj pole license
+ w packaging/nfpm.yaml.

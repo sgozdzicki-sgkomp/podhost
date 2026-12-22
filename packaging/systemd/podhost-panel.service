@@ -1,0 +1,30 @@
+[Unit]
+Description=Podhost panel (UI + API)
+After=network.target podhost-agent.service
+Wants=podhost-agent.service
+
+[Service]
+Type=simple
+User=podhost
+Group=podhost
+EnvironmentFile=-/etc/podhost/panel.env
+ExecStart=/usr/bin/podhost-panel
+WorkingDirectory=/var/lib/podhost
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/podhost
+
+[Install]
+WantedBy=multi-user.target

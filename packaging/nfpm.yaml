@@ -1,0 +1,76 @@
+# Jeden opis dla deb i rpm. Zmienne GOARCH i VERSION podaje
+# scripts/build-packages.sh, a binaria bieżącej architektury są kopiowane do
+# dist/stage/ (nfpm nie rozwija zmiennych w ścieżkach src).
+name: podhost
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+version_schema: none
+release: "1"
+section: admin
+priority: optional
+maintainer: "Podhost Maintainers <packages@example.invalid>"
+vendor: Podhost
+homepage: https://example.invalid/podhost
+license: Proprietary
+description: |
+  Panel hostingowy oparty na rootless Podman.
+  Każde konto klienta jest osobnym użytkownikiem systemowym lub LDAP,
+  a jego strony działają w kontenerach Podmana generowanych jako Quadlet.
+
+depends:
+  - systemd
+recommends:
+  - caddy
+
+overrides:
+  deb:
+    depends:
+      - systemd
+      - podman (>= 4.4)
+      - uidmap
+      - passwd
+      - dbus-user-session
+  rpm:
+    depends:
+      - systemd
+      - podman >= 4.4
+      - shadow-utils
+
+contents:
+  - src: dist/stage/podhost-panel
+    dst: /usr/bin/podhost-panel
+    file_info: { mode: 0755 }
+  - src: dist/stage/podhost-agent
+    dst: /usr/libexec/podhost/podhost-agent
+    file_info: { mode: 0755 }
+
+  - src: packaging/systemd/podhost-agent.service
+    dst: /usr/lib/systemd/system/podhost-agent.service
+    file_info: { mode: 0644 }
+  - src: packaging/systemd/podhost-panel.service
+    dst: /usr/lib/systemd/system/podhost-panel.service
+    file_info: { mode: 0644 }
+
+  - src: packaging/config/agent.env
+    dst: /etc/podhost/agent.env
+    type: config|noreplace
+    file_info: { owner: root, group: podhost, mode: 0640 }
+  - src: packaging/config/panel.env
+    dst: /etc/podhost/panel.env
+    type: config|noreplace
+    file_info: { owner: root, group: podhost, mode: 0640 }
+
+  - dst: /var/lib/podhost
+    type: dir
+    file_info: { owner: podhost, group: podhost, mode: 0750 }
+
+  - src: packaging/copyright
+    dst: /usr/share/doc/podhost/copyright
+    file_info: { mode: 0644 }
+
+scripts:
+  preinstall: packaging/scripts/preinstall.sh
+  postinstall: packaging/scripts/postinstall.sh
+  preremove: packaging/scripts/preremove.sh
+  postremove: packaging/scripts/postremove.sh
