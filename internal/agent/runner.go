@@ -16,6 +16,8 @@ import (
 // wcześniej ścisłą walidację.
 type Runner interface {
 	Run(ctx context.Context, name string, args ...string) (stdout string, err error)
+	// RunInput przekazuje stdin (np. hasło). Sekrety NIGDY nie trafiają do argumentów polecenia.
+	RunInput(ctx context.Context, stdin string, name string, args ...string) (stdout string, err error)
 }
 
 // CmdError opisuje nieudane polecenie.
@@ -48,13 +50,20 @@ func lookupBinary(name string) (string, error) {
 // ExecRunner to produkcyjna implementacja Runner.
 type ExecRunner struct{}
 
-func (ExecRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
+func (r ExecRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
+	return r.RunInput(ctx, "", name, args...)
+}
+
+func (ExecRunner) RunInput(ctx context.Context, stdin string, name string, args ...string) (string, error) {
 	path, err := lookupBinary(name)
 	if err != nil {
 		return "", err
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

@@ -1,39 +1,39 @@
-# podhost – building deb/rpm packages
+# podhost – budowanie paczek deb/rpm
 
-Everything is built inside a container (`build/Dockerfile`: Go + nfpm + lintian + rpm).
-The host only needs Docker and make.
+Wszystko buduje się w kontenerze (`build/Dockerfile`: Go + nfpm + lintian + rpm).
+Na hoście potrzebny jest tylko Docker i make.
 
     make packages            # deb + rpm, amd64 + arm64  -> dist/
-    make deb                 # deb only
-    make rpm ARCHES=amd64    # rpm x86_64 only
-    make lint                # lintian + package contents
-    make test                # install/remove on Debian, Ubuntu, Rocky, Alma
-    make shell               # shell in the builder container
+    make deb                 # tylko deb
+    make rpm ARCHES=amd64    # tylko rpm x86_64
+    make lint                # lintian + zawartość paczek
+    make test                # instalacja/usunięcie w Debian, Ubuntu, Rocky, Alma
+    make shell               # powłoka w buildzie
     make VERSION=1.2.3 packages
 
-The version defaults to `git describe`. `DOCKER=podman` also works.
+Wersja domyślnie z `git describe`. `DOCKER=podman` też działa.
 
-## Targets
-- deb: Debian 13 (trixie), Ubuntu 24.04+ (Quadlet requires podman >= 4.4; Debian 12 ships 4.3)
+## Cele
+- deb: Debian 13 (trixie), Ubuntu 24.04+ (Quadlet wymaga podmana >= 4.4; Debian 12 ma 4.3)
 - rpm: RHEL/Rocky/Alma 9+, Fedora
 
-## Package layout
+## Układ paczki
 - `/usr/bin/podhost-panel`, `/usr/libexec/podhost/podhost-agent`
 - `/usr/lib/systemd/system/podhost-{agent,panel}.service`
 - `/etc/podhost/{agent,panel}.env` (config|noreplace)
-- system user `podhost`, `/var/lib/podhost`
+- użytkownik systemowy `podhost`, `/var/lib/podhost`
 
-## To be filled in
-Maintainer, homepage and license in `packaging/nfpm.yaml` and `packaging/copyright`.
+## Do uzupełnienia
+Maintainer, homepage i licencja w `packaging/nfpm.yaml` oraz `packaging/copyright`.
 
-## Go tests
+## Testy Go
 
-    make gotest              # go vet + go test in the builder container
+    make gotest              # go vet + go test w kontenerze buildera
 
-`make packages` runs the same tests before building (skip with `SKIP_TESTS=1`).
+`make packages` uruchamia te same testy przed budową (pomiń: `SKIP_TESTS=1`).
 
-## Panel and agent
+## Panel i agent
 
-Panel: `docs/panel.md` (login, roles, HTTPS).
+Panel: `docs/panel.md` (logowanie, role, HTTPS).
 
-API, security model and examples: `docs/agent-api.md`.
+API, model bezpieczeństwa i przykłady: `docs/agent-api.md`.

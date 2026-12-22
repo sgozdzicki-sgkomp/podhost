@@ -19,6 +19,7 @@ type Config struct {
 	// SubIDBase musi leżeć powyżej UIDMax, żeby zakresy nie nachodziły na prawdziwe UID-y.
 	SubIDBase, SubIDCount uint32
 
+	AdminGroup   string // członkowie tej grupy logują się do panelu jako administratorzy
 	HomeBase     string // gdzie tworzyć katalogi domowe kont lokalnych
 	DefaultShell string // powłoka nowych kont lokalnych
 	StateDir     string // rejestr kont zarządzanych przez agenta (tylko root)
@@ -32,6 +33,7 @@ func DefaultConfig() Config {
 		UIDMax:       59999,
 		SubIDBase:    1000000,
 		SubIDCount:   65536,
+		AdminGroup:   "podhost-admin",
 		HomeBase:     "/home",
 		DefaultShell: "/usr/sbin/nologin",
 		StateDir:     "/var/lib/podhost-agent",
@@ -64,6 +66,7 @@ func ConfigFromEnv(get func(string) string) (Config, error) {
 		key string
 		dst *string
 	}{
+		{"PODHOST_ADMIN_GROUP", &c.AdminGroup},
 		{"PODHOST_HOME_BASE", &c.HomeBase},
 		{"PODHOST_DEFAULT_SHELL", &c.DefaultShell},
 		{"PODHOST_AGENT_STATE", &c.StateDir},
@@ -85,6 +88,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("SUBID_COUNT (%d) musi być >= 65536", c.SubIDCount)
 	case c.SubIDBase <= c.UIDMax:
 		return fmt.Errorf("SUBID_BASE (%d) musi być > UID_MAX (%d)", c.SubIDBase, c.UIDMax)
+	case !loginNameRe.MatchString(c.AdminGroup):
+		return fmt.Errorf("ADMIN_GROUP %q: niepoprawna nazwa grupy", c.AdminGroup)
 	case !filepath.IsAbs(c.HomeBase), !filepath.IsAbs(c.DefaultShell), !filepath.IsAbs(c.StateDir):
 		return fmt.Errorf("HOME_BASE, DEFAULT_SHELL i AGENT_STATE muszą być ścieżkami bezwzględnymi")
 	}

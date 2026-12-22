@@ -1,5 +1,5 @@
-// podhost-panel: panel (UI + API) działający jako nieuprzywilejowany
-// użytkownik "podhost". Z rootem rozmawia wyłącznie przez podhost-agent.
+// podhost-panel: panel WWW (logowanie, lista kont, limity, hasła) działający jako
+// nieuprzywilejowany użytkownik "podhost". Z systemem rozmawia wyłącznie przez podhost-agent.
 package main
 
 import (
@@ -13,6 +13,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/example/podhost/internal/panel"
 )
 
 var version = "dev"
@@ -24,8 +26,20 @@ func env(k, def string) string {
 	return def
 }
 
+func envDuration(k string, def time.Duration) time.Duration {
+	if v := os.Getenv(k); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			log.Fatalf("%s: %v", k, err)
+		}
+		return d
+	}
+	return def
+}
+
 func main() {
 	listen := flag.String("listen", env("PODHOST_PANEL_LISTEN", "127.0.0.1:8080"), "adres nasłuchu")
+	socket := flag.String("agent-socket", env("PODHOST_AGENT_SOCKET", "/run/podhost/agent.sock"), "gniazdo agenta")
 	showVersion := flag.Bool("version", false, "wypisz wersję i zakończ")
 	flag.Parse()
 	if *showVersion {
@@ -33,21 +47,43 @@ func main() {
 		return
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
-	srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	cfg := panel.DefaultConfig()
+	cfg.Version = version
+	cfg.SessionIdle = envDuration("PODHOST_PANEL_SESSION_IDLE", cfg.SessionIdle)
+	cfg.SessionMax = envDuration("PODHOST_PANEL_SESSION_MAX", cfg.SessionMax)
+	cfg.SecureCookies = env("PODHOST_PANEL_SECURE_COOKIES", cfg.SecureCookies)
+	cfg.TrustProxy = env("PODHOST_PANEL_TRUST_PROXY", "false") == "true"
+
+	client := panel.NewClient(*socket)
+	srv, err := panel.NewServer(cfg, client)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	srv.StartGC(ctx)
+
+	httpSrv := &http.Server{
+		Addr:              *listen,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      120 * time.Second, // tworzenie konta może chwilę potrwać
+		IdleTimeout:       2 * time.Minute,
+	}
 	go func() {
 		<-ctx.Done()
 		shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(shCtx)
+		_ = httpSrv.Shutdown(shCtx)
 	}()
 
-	log.Printf("podhost-panel %s nasłuchuje na %s", version, *listen)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := client.Healthy(ctx); err != nil {
+		log.Printf("OSTRZEŻENIE: agent (%s) niedostępny: %v", *socket, err)
+	}
+	log.Printf("podhost-panel %s nasłuchuje na http://%s (agent: %s)", version, *listen, *socket)
+	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }

@@ -10,14 +10,17 @@ nie da się jej podrobić nagłówkiem). Każde żądanie modyfikujące trafia d
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/healthz` | `ok` |
+| POST | `/v1/auth` | weryfikacja hasła systemowego i roli (dla panelu) |
 | GET | `/v1/accounts` | lista kont zarządzanych |
 | POST | `/v1/accounts` | utwórz konto lokalne (`useradd`) i skonfiguruj |
 | GET | `/v1/accounts/{name}` | rekord konta |
 | POST | `/v1/accounts/{name}/adopt` | przejmij istniejące konto z NSS (LDAP/sssd) |
 | PUT | `/v1/accounts/{name}/limits` | zastąp limity zasobów |
+| PUT | `/v1/accounts/{name}/password` | ustaw hasło konta lokalnego (`chpasswd`, hasło przez stdin) |
 | DELETE | `/v1/accounts/{name}[?purge=true]` | wyłącz/usuń konto |
 
-Kody: 200/201/204 sukces, 400 błędne dane, 403 obcy peer, 404 brak, 409 konflikt, 500 błąd wewnętrzny
+Kody: 200/201/204 sukces, 400 błędne dane, 401 złe logowanie, 403 obcy peer, 404 brak, 409 konflikt,
+429 za dużo nieudanych logowań, 500 błąd wewnętrzny
 (szczegóły tylko w logu).
 
 ## Przykłady
@@ -49,6 +52,22 @@ Kody: 200/201/204 sukces, 400 błędne dane, 403 obcy peer, 404 brak, 409 konfli
 
 Błąd na dowolnym kroku cofa wszystko (`userdel --remove`, wpisy subid, linger, limity).
 
+## Logowanie (`POST /v1/auth`)
+
+    curl $S -X POST http://x/v1/auth -d '{"username":"alice","password":"..."}'
+    # 200 {"name":"alice","uid":10000,"role":"customer"}   albo 401 / 429
+
+Hasło sprawdza `unix_chkpwd` (część PAM) uruchamiany jako root – bez CGO i bez czytania
+`/etc/shadow` przez panel. Role:
+
+- `admin` – członek grupy `podhost-admin` (`PODHOST_ADMIN_GROUP`), także przez grupę podstawową,
+- `customer` – konto z rekordem w rejestrze agenta (i zgodnym UID),
+- każdy inny (root, konta usług, zwykli użytkownicy) dostaje 401 nawet z poprawnym hasłem.
+
+Ochrona: 5 błędnych prób na konto w 10 minut = 429 (także dla poprawnego hasła), stałe opóźnienie
+300 ms po porażce, jednakowa odpowiedź dla „brak konta” i „złe hasło”. Hasła nie trafiają do
+argumentów poleceń ani do logów.
+
 ## Zasady bezpieczeństwa
 
 - Agent zarządza **wyłącznie** kontami z własnym rejestrem; `DELETE` na koncie bez rekordu to 404.
@@ -62,6 +81,10 @@ Błąd na dowolnym kroku cofa wszystko (`userdel --remove`, wpisy subid, linger,
 - Operacje modyfikujące kończą się nawet po rozłączeniu klienta (brak stanu połowicznego).
 
 ## Znane ograniczenia
+
+- **Konta LDAP/sssd nie zalogują się do panelu**: ich hasła nie leżą w `/etc/shadow`, a `unix_chkpwd`
+  nie rozmawia z sssd. Potrzebny jest backend PAM (`pam_authenticate`) – następny krok.
+  Konta LDAP można już przejmować (`adopt`) i limitować, ale tylko administrator zarządza nimi z panelu.
 
 - Brak limitu dysku (quota XFS/project quota) – następny krok.
 - `/etc/subuid` jest podmieniany atomowo, ale bez blokady zgodnej z `useradd`/`usermod`;

@@ -31,11 +31,13 @@ overrides:
       - uidmap
       - passwd
       - dbus-user-session
+      - libpam-modules-bin
   rpm:
     depends:
       - systemd
       - podman >= 4.4
       - shadow-utils
+      - pam
 
 contents:
   - src: dist/stage/podhost-panel

@@ -16,10 +16,12 @@ import (
 type Server struct {
 	mgr     *Manager
 	allowed map[uint32]bool
+	// authFailDelay spowalnia nieudane logowania (utrudnia brute force i enumerację kont).
+	authFailDelay time.Duration
 }
 
 func NewServer(mgr *Manager, allowedUIDs ...uint32) *Server {
-	s := &Server{mgr: mgr, allowed: map[uint32]bool{}}
+	s := &Server{mgr: mgr, allowed: map[uint32]bool{}, authFailDelay: 300 * time.Millisecond}
 	for _, u := range allowedUIDs {
 		s.allowed[u] = true
 	}
@@ -41,11 +43,13 @@ func (s *Server) Handler() http.Handler { return s.audit(s.authorize(s.routes())
 func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
+	mux.HandleFunc("POST /v1/auth", s.authenticate)
 	mux.HandleFunc("GET /v1/accounts", s.listAccounts)
 	mux.HandleFunc("POST /v1/accounts", s.createAccount)
 	mux.HandleFunc("GET /v1/accounts/{name}", s.getAccount)
 	mux.HandleFunc("POST /v1/accounts/{name}/adopt", s.adoptAccount)
 	mux.HandleFunc("PUT /v1/accounts/{name}/limits", s.setLimits)
+	mux.HandleFunc("PUT /v1/accounts/{name}/password", s.setPassword)
 	mux.HandleFunc("DELETE /v1/accounts/{name}", s.deleteAccount)
 	return mux
 }
@@ -94,6 +98,10 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalid):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+	case errors.Is(err, ErrAuth):
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication failed"})
+	case errors.Is(err, ErrRateLimited):
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts"})
 	case errors.Is(err, ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 	case errors.Is(err, ErrConflict):
@@ -188,6 +196,49 @@ func (s *Server) setLimits(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	purge := r.URL.Query().Get("purge") == "true"
 	if err := s.mgr.Delete(detached(r), r.PathValue("name"), purge); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type authRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// authenticate: weryfikacja hasła na żądanie panelu. Hasła nie są logowane.
+func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) {
+	var req authRequest
+	if err := decode(w, r, &req, false); err != nil {
+		s.fail(w, err)
+		return
+	}
+	id, err := s.mgr.Authenticate(r.Context(), req.Username, req.Password)
+	if err != nil {
+		if errors.Is(err, ErrAuth) {
+			log.Printf("auth: nieudane logowanie user=%q", req.Username)
+			select { // stałe opóźnienie porażki
+			case <-time.After(s.authFailDelay):
+			case <-r.Context().Done():
+			}
+		}
+		s.fail(w, err)
+		return
+	}
+	log.Printf("auth: zalogowano user=%q role=%s", id.Name, id.Role)
+	writeJSON(w, http.StatusOK, id)
+}
+
+func (s *Server) setPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := decode(w, r, &req, false); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.mgr.SetPassword(detached(r), r.PathValue("name"), req.Password); err != nil {
 		s.fail(w, err)
 		return
 	}

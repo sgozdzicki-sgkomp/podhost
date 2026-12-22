@@ -91,3 +91,47 @@ func TestAuthorizePeer(t *testing.T) {
 		t.Error("obcy UID powinien dostać 403")
 	}
 }
+
+func TestServerAuthAndPassword(t *testing.T) {
+	m, fr := setupAuth(t)
+	s := NewServer(m)
+	s.authFailDelay = 0
+	h := s.routes()
+
+	rec := do(t, h, "POST", "/v1/auth", `{"username":"moon","password":"`+goodPW+`"}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"role":"admin"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, h, "POST", "/v1/auth", `{"username":"moon","password":"zle"}`)
+	if rec.Code != 401 || strings.Contains(rec.Body.String(), "moon") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if do(t, h, "POST", "/v1/auth", `{"username":"moon"}`).Code != 401 {
+		t.Error("brak hasła = 401")
+	}
+	if do(t, h, "POST", "/v1/auth", `{"username":"moon","password":"x","extra":1}`).Code != 400 {
+		t.Error("nieznane pole = 400")
+	}
+
+	do(t, h, "POST", "/v1/accounts", `{"name":"alice"}`)
+	if rec := do(t, h, "PUT", "/v1/accounts/alice/password", `{"password":"Nowe-Haslo-456!"}`); rec.Code != 204 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if fr.passwords["alice"] != "Nowe-Haslo-456!" {
+		t.Error("hasło nie ustawione")
+	}
+	if do(t, h, "PUT", "/v1/accounts/alice/password", `{"password":"x"}`).Code != 400 {
+		t.Error("krótkie hasło = 400")
+	}
+	if do(t, h, "PUT", "/v1/accounts/nikt1/password", `{"password":"Nowe-Haslo-456!"}`).Code != 404 {
+		t.Error("brak konta = 404")
+	}
+
+	// 6 złych prób => 429
+	for i := 0; i < 6; i++ {
+		rec = do(t, h, "POST", "/v1/auth", `{"username":"moon","password":"zle"}`)
+	}
+	if rec.Code != 429 {
+		t.Errorf("oczekiwano 429, jest %d", rec.Code)
+	}
+}

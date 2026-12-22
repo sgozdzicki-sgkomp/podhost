@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/example/podhost/internal/ratelimit"
 )
 
 var nameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,30}$`)
@@ -35,8 +37,9 @@ func validateName(name string) error {
 }
 
 type CreateRequest struct {
-	Name   string `json:"name"`
-	Limits Limits `json:"limits"`
+	Name     string `json:"name"`
+	Password string `json:"password,omitempty"` // opcjonalne; bez hasła konto jest zablokowane
+	Limits   Limits `json:"limits"`
 }
 
 type AdoptRequest struct {
@@ -57,18 +60,30 @@ type Manager struct {
 	store store
 	mu    sync.Mutex
 
+	authLimit *ratelimit.Limiter // porażki logowania per nazwa użytkownika
+
 	chown func(path string, uid, gid int) error // podmieniane w testach
 	now   func() time.Time
 }
 
 func NewManager(cfg Config, r Runner) *Manager {
-	return &Manager{cfg: cfg, run: r, store: store{dir: cfg.StateDir}, chown: os.Chown, now: time.Now}
+	return &Manager{
+		cfg: cfg, run: r, store: store{dir: cfg.StateDir},
+		authLimit: ratelimit.New(5, 10*time.Minute),
+		chown:     os.Chown, now: time.Now,
+	}
 }
 
 func (m *Manager) cmd(ctx context.Context, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	return m.run.Run(ctx, name, args...)
+}
+
+func (m *Manager) cmdInput(ctx context.Context, stdin, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return m.run.RunInput(ctx, stdin, name, args...)
 }
 
 // lookup pyta NSS przez getent (obsługuje też sssd/LDAP). Nie używamy os/user,
@@ -201,6 +216,11 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Account, erro
 	if err := req.Limits.Validate(); err != nil {
 		return nil, err
 	}
+	if req.Password != "" {
+		if err := validatePassword(req.Password); err != nil {
+			return nil, err
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -241,6 +261,11 @@ func (m *Manager) finishCreate(ctx context.Context, req CreateRequest) (*Account
 	}
 	if err := m.checkRange(e.UID); err != nil {
 		return nil, err
+	}
+	if req.Password != "" {
+		if err := m.chpasswd(ctx, req.Name, req.Password); err != nil {
+			return nil, err
+		}
 	}
 	return m.provision(ctx, e, SourceLocal, req.Limits, true, m.now().UTC())
 }

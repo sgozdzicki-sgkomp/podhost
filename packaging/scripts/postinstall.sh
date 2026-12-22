@@ -16,4 +16,16 @@ if [ -d /run/systemd/system ]; then
     systemctl try-restart podhost-agent.service podhost-panel.service || true
   fi
 fi
+if [ "$fresh" = 1 ]; then
+  cat <<'MSG'
+
+podhost zainstalowany. Panel nasłuchuje na http://127.0.0.1:8080
+Aby zalogować się jako administrator, dodaj swoje konto systemowe do grupy:
+
+    sudo usermod -aG podhost-admin TWOJ_LOGIN
+
+i zaloguj się swoim hasłem systemowym. Zdalnie: ssh -L 8080:127.0.0.1:8080 TWOJ_LOGIN@serwer
+
+MSG
+fi
 exit 0

@@ -20,9 +20,16 @@ type fakeRunner struct {
 	failOn  string            // prefiks polecenia, które ma się nie udać
 	homeDir string
 	nextUID int
+
+	groups    map[string]string // nazwa -> linia /etc/group
+	passwords map[string]string // użytkownik -> hasło (ustawiane przez chpasswd)
 }
 
-func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string, error) {
+func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
+	return f.RunInput(ctx, "", name, args...)
+}
+
+func (f *fakeRunner) RunInput(_ context.Context, stdin string, name string, args ...string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	line := strings.Join(append([]string{name}, args...), " ")
@@ -32,6 +39,12 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string
 	}
 	switch name {
 	case "getent":
+		if args[0] == "group" {
+			if l, ok := f.groups[args[1]]; ok {
+				return l + "\n", nil
+			}
+			return "", &CmdError{Cmd: name, Args: args, ExitCode: 2}
+		}
 		if l, ok := f.users[args[1]]; ok {
 			return l + "\n", nil
 		}
@@ -44,6 +57,14 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string
 		f.nextUID++
 	case "userdel":
 		delete(f.users, args[len(args)-1])
+	case "chpasswd":
+		user, pw, _ := strings.Cut(strings.TrimSuffix(stdin, "\n"), ":")
+		f.passwords[user] = pw
+	case "unix_chkpwd":
+		pw := strings.TrimSuffix(stdin, "\x00")
+		if want, ok := f.passwords[args[0]]; !ok || pw == "" || pw != want {
+			return "", &CmdError{Cmd: name, Args: args, ExitCode: 7}
+		}
 	}
 	return "", nil
 }
@@ -75,7 +96,10 @@ func newTestManager(t *testing.T) (*Manager, *fakeRunner) {
 	cfg.SubUIDFile = filepath.Join(dir, "subuid")
 	cfg.SubGIDFile = filepath.Join(dir, "subgid")
 	os.MkdirAll(cfg.HomeBase, 0o755)
-	fr := &fakeRunner{users: map[string]string{}, homeDir: cfg.HomeBase, nextUID: 10000}
+	fr := &fakeRunner{
+		users: map[string]string{}, groups: map[string]string{}, passwords: map[string]string{},
+		homeDir: cfg.HomeBase, nextUID: 10000,
+	}
 	m := NewManager(cfg, fr)
 	m.chown = func(string, int, int) error { return nil }
 	m.now = func() time.Time { return time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC) }

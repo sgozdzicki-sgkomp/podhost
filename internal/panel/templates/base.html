@@ -1,0 +1,29 @@
+{{define "base"}}<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Podhost</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Podhost</a>
+  {{if .User}}
+  <nav>
+    {{if eq .Role "admin"}}<a href="/accounts">Konta</a>{{else}}<a href="/me">Moje konto</a>{{end}}
+  </nav>
+  <form class="inline" method="post" action="/logout">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <span class="who">{{.User}} <small>({{.RoleLabel}})</small></span>
+    <button class="link" type="submit">Wyloguj</button>
+  </form>
+  {{end}}
+</header>
+<main>
+  {{with .Flash}}<div class="flash {{.Kind}}" role="status">{{.Text}}</div>{{end}}
+  {{template "content" .}}
+</main>
+<footer>podhost {{.Version}}</footer>
+</body>
+</html>{{end}}

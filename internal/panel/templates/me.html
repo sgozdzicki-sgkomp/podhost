@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>Moje konto</h1>
+{{with .Account}}
+<section class="card">
+  <table class="kv">
+    <tr><th>Nazwa</th><td>{{.Name}}</td></tr>
+    <tr><th>UID</th><td>{{.UID}}</td></tr>
+    <tr><th>Katalog domowy</th><td><code>{{.Home}}</code></td></tr>
+    <tr><th>Limity zasobów</th><td>{{limits .Limits}}</td></tr>
+    <tr><th>Konto od</th><td>{{date .CreatedAt}}</td></tr>
+  </table>
+</section>
+
+{{if eq .Source "local"}}
+<section class="card narrow">
+  <h2>Zmiana hasła</h2>
+  <form method="post" action="/me/password" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Aktualne hasło <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>Nowe hasło (min. 10 znaków) <input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+    <label>Powtórz nowe hasło <input name="password2" type="password" minlength="10" autocomplete="new-password" required></label>
+    <button type="submit">Zmień hasło</button>
+  </form>
+</section>
+{{end}}
+{{end}}
+{{end}}

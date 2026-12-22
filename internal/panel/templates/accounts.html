@@ -1,0 +1,63 @@
+{{define "content"}}
+<h1>Konta</h1>
+<p class="muted">
+  Agent: {{if .AgentOK}}<span class="ok">działa</span>{{else}}<span class="bad">niedostępny</span>{{end}}
+  · zarządzanych kont: {{len .Accounts}}
+</p>
+
+<section class="card">
+  <table>
+    <thead><tr><th>Nazwa</th><th>UID</th><th>Źródło</th><th>Limity</th><th>Utworzono</th></tr></thead>
+    <tbody>
+    {{range .Accounts}}
+      <tr>
+        <td><a href="/accounts/{{.Name}}">{{.Name}}</a></td>
+        <td>{{.UID}}</td>
+        <td>{{if eq .Source "local"}}lokalne{{else}}zewnętrzne (LDAP){{end}}</td>
+        <td>{{limits .Limits}}</td>
+        <td>{{date .CreatedAt}}</td>
+      </tr>
+    {{else}}
+      <tr><td colspan="5" class="muted">Brak kont. Utwórz pierwsze poniżej.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+
+<div class="grid">
+<section class="card">
+  <h2>Nowe konto lokalne</h2>
+  <form method="post" action="/accounts" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Nazwa konta <input name="name" pattern="[a-z][a-z0-9_-]{1,30}" placeholder="np. alice" required></label>
+    <label>Hasło (min. 10 znaków) <input name="password" type="password" minlength="10" autocomplete="new-password"></label>
+    <fieldset>
+      <legend>Limity (opcjonalnie)</legend>
+      <label>Pamięć <input name="memory_max" placeholder="512M, 2G"></label>
+      <label>CPU <input name="cpu_quota" placeholder="50%, 200%"></label>
+      <label>Procesy <input name="tasks_max" placeholder="256"></label>
+      <label>Waga IO <input name="io_weight" inputmode="numeric" placeholder="100"></label>
+    </fieldset>
+    <button type="submit">Utwórz konto</button>
+  </form>
+  <p class="muted">Bez hasła konto jest zablokowane i klient nie zaloguje się do panelu.</p>
+</section>
+
+<section class="card">
+  <h2>Przejmij istniejące konto</h2>
+  <form method="post" action="/accounts/adopt">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Nazwa konta (z LDAP/NSS) <input name="name" required></label>
+    <fieldset>
+      <legend>Limity (opcjonalnie)</legend>
+      <label>Pamięć <input name="memory_max" placeholder="1G"></label>
+      <label>CPU <input name="cpu_quota" placeholder="100%"></label>
+      <label>Procesy <input name="tasks_max"></label>
+      <label>Waga IO <input name="io_weight" inputmode="numeric"></label>
+    </fieldset>
+    <button type="submit">Przejmij</button>
+  </form>
+  <p class="muted">Agent włączy linger, nada zakres subuid/subgid i nałoży limity. Konto musi mieścić się w zakresie UID agenta.</p>
+</section>
+</div>
+{{end}}

@@ -1,0 +1,61 @@
+{{define "content"}}
+{{with .Account}}
+<p><a href="/accounts">← wszystkie konta</a></p>
+<h1>{{.Name}}</h1>
+
+<section class="card">
+  <table class="kv">
+    <tr><th>UID / GID</th><td>{{.UID}} / {{.GID}}</td></tr>
+    <tr><th>Źródło</th><td>{{if eq .Source "local"}}lokalne (utworzone przez agenta){{else}}zewnętrzne (LDAP/NSS){{end}}</td></tr>
+    <tr><th>Katalog domowy</th><td><code>{{.Home}}</code></td></tr>
+    <tr><th>subuid/subgid</th><td><code>{{.SubIDStart}}</code> + {{.SubIDCount}}</td></tr>
+    <tr><th>Limity</th><td>{{limits .Limits}}</td></tr>
+    <tr><th>Utworzono</th><td>{{date .CreatedAt}}</td></tr>
+  </table>
+</section>
+
+<div class="grid">
+<section class="card">
+  <h2>Limity zasobów</h2>
+  <form method="post" action="/accounts/{{.Name}}/limits">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Pamięć <input name="memory_max" value="{{.Limits.MemoryMax}}" placeholder="512M, 2G, infinity"></label>
+    <label>CPU <input name="cpu_quota" value="{{.Limits.CPUQuota}}" placeholder="50%, 200%"></label>
+    <label>Procesy <input name="tasks_max" value="{{.Limits.TasksMax}}" placeholder="256"></label>
+    <label>Waga IO <input name="io_weight" inputmode="numeric" value="{{if .Limits.IOWeight}}{{.Limits.IOWeight}}{{end}}" placeholder="100"></label>
+    <button type="submit">Zapisz limity</button>
+  </form>
+  <p class="muted">Zapis zastępuje wszystkie dotychczasowe limity; puste pole = bez limitu.</p>
+</section>
+
+{{if eq .Source "local"}}
+<section class="card">
+  <h2>Zmiana hasła</h2>
+  <form method="post" action="/accounts/{{.Name}}/password" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Nowe hasło <input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+    <label>Powtórz hasło <input name="password2" type="password" minlength="10" autocomplete="new-password" required></label>
+    <button type="submit">Ustaw hasło</button>
+  </form>
+</section>
+{{end}}
+</div>
+
+<section class="card danger">
+  <h2>Usuń konto</h2>
+  <form method="post" action="/accounts/{{.Name}}/delete" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <p>Zatrzymuje sesje i kontenery użytkownika, usuwa limity i zakresy subuid/subgid{{if eq .Source "local"}} oraz konto systemowe{{end}}.</p>
+    {{if eq .Source "local"}}
+    <label class="check"><input type="checkbox" name="purge"> Usuń też katalog domowy (<b>dane klienta zostaną skasowane bezpowrotnie</b>)</label>
+    {{else}}
+    <p class="muted">To konto zewnętrzne: agent nie usuwa go z LDAP ani nie kasuje katalogu domowego.</p>
+    {{end}}
+    <label>Aby potwierdzić, wpisz <code>{{.Name}}</code>
+      <input name="confirm_name" required placeholder="{{.Name}}">
+    </label>
+    <button type="submit" class="btn-danger">Usuń konto</button>
+  </form>
+</section>
+{{end}}
+{{end}}
