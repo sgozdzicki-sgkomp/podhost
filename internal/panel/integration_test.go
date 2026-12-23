@@ -19,6 +19,10 @@ func (s sysRunner) Run(ctx context.Context, name string, args ...string) (string
 	return s.RunInput(ctx, "", name, args...)
 }
 
+func (sysRunner) RunAs(context.Context, agent.Cred, string, string, ...string) (string, error) {
+	return "", &agent.CmdError{ExitCode: 1}
+}
+
 func (sysRunner) RunInput(_ context.Context, stdin, name string, args ...string) (string, error) {
 	notFound := &agent.CmdError{Cmd: name, ExitCode: 2}
 	switch {

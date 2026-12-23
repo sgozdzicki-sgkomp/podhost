@@ -81,6 +81,27 @@ func (s *sessions) get(token string) *Session {
 	return sess
 }
 
+// valid sprawdza ważność sesji BEZ odświeżania aktywności (do pilnowania otwartych terminali).
+func (s *sessions) valid(token string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.m[token]
+	if sess == nil {
+		return false
+	}
+	now := s.now()
+	return now.Sub(sess.lastSeen) <= s.idle && now.Sub(sess.created) <= s.max
+}
+
+// touch odświeża czas ostatniej aktywności (pisanie w terminalu to aktywność).
+func (s *sessions) touch(token string) {
+	s.mu.Lock()
+	if sess := s.m[token]; sess != nil {
+		sess.lastSeen = s.now()
+	}
+	s.mu.Unlock()
+}
+
 func (s *sessions) delete(token string) {
 	s.mu.Lock()
 	delete(s.m, token)

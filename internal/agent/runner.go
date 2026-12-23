@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Runner uruchamia zewnętrzne polecenia. Agent nigdy nie używa powłoki:
@@ -18,6 +19,37 @@ type Runner interface {
 	Run(ctx context.Context, name string, args ...string) (stdout string, err error)
 	// RunInput przekazuje stdin (np. hasło). Sekrety NIGDY nie trafiają do argumentów polecenia.
 	RunInput(ctx context.Context, stdin string, name string, args ...string) (stdout string, err error)
+	// RunAs uruchamia polecenie z uprawnieniami użytkownika (setuid/setgid, bez grup roota)
+	// i w środowisku jego sesji (XDG_RUNTIME_DIR, magistrala D-Bus użytkownika).
+	// Dzięki temu wszystkie operacje na plikach i kontenerach klienta wykonuje on sam,
+	// a nie root: atak przez symlinki w katalogu domowym nie daje niczego ponad jego uprawnienia.
+	RunAs(ctx context.Context, c Cred, stdin string, name string, args ...string) (stdout string, err error)
+}
+
+// Cred identyfikuje użytkownika, w imieniu którego agent uruchamia polecenia.
+type Cred struct {
+	Name     string
+	UID, GID uint32
+	Home     string
+}
+
+// env zwraca środowisko sesji użytkownika; user manager systemd musi działać (linger).
+func (c Cred) env() []string {
+	rt := fmt.Sprintf("/run/user/%d", c.UID)
+	return []string{
+		"PATH=/usr/local/bin:/usr/bin:/bin",
+		"HOME=" + c.Home, "USER=" + c.Name, "LOGNAME=" + c.Name,
+		"XDG_RUNTIME_DIR=" + rt,
+		"DBUS_SESSION_BUS_ADDRESS=unix:path=" + rt + "/bus",
+	}
+}
+
+// sysProcAttr zwraca nil, gdy proces już działa jako ten użytkownik (np. w testach).
+func (c Cred) sysProcAttr() *syscall.SysProcAttr {
+	if uint32(os.Geteuid()) == c.UID && uint32(os.Getegid()) == c.GID {
+		return nil
+	}
+	return &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: c.UID, Gid: c.GID, Groups: []uint32{}}}
 }
 
 // CmdError opisuje nieudane polecenie.
@@ -54,13 +86,26 @@ func (r ExecRunner) Run(ctx context.Context, name string, args ...string) (strin
 	return r.RunInput(ctx, "", name, args...)
 }
 
-func (ExecRunner) RunInput(ctx context.Context, stdin string, name string, args ...string) (string, error) {
+func (r ExecRunner) RunInput(ctx context.Context, stdin string, name string, args ...string) (string, error) {
+	return r.exec(ctx, nil, stdin, name, args...)
+}
+
+func (r ExecRunner) RunAs(ctx context.Context, c Cred, stdin string, name string, args ...string) (string, error) {
+	return r.exec(ctx, &c, stdin, name, args...)
+}
+
+func (ExecRunner) exec(ctx context.Context, as *Cred, stdin string, name string, args ...string) (string, error) {
 	path, err := lookupBinary(name)
 	if err != nil {
 		return "", err
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	if as != nil {
+		cmd.Env = append(as.env(), "LC_ALL=C")
+		cmd.Dir = as.Home
+		cmd.SysProcAttr = as.sysProcAttr()
+	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}

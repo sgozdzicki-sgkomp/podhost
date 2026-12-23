@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"time"
 )
@@ -51,6 +53,14 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("PUT /v1/accounts/{name}/limits", s.setLimits)
 	mux.HandleFunc("PUT /v1/accounts/{name}/password", s.setPassword)
 	mux.HandleFunc("DELETE /v1/accounts/{name}", s.deleteAccount)
+
+	mux.HandleFunc("GET /v1/accounts/{name}/containers", s.listContainers)
+	mux.HandleFunc("POST /v1/accounts/{name}/containers", s.createContainer)
+	mux.HandleFunc("GET /v1/accounts/{name}/containers/{c}", s.getContainer)
+	mux.HandleFunc("POST /v1/accounts/{name}/containers/{c}/{action}", s.containerAction)
+	mux.HandleFunc("DELETE /v1/accounts/{name}/containers/{c}", s.deleteContainer)
+	mux.HandleFunc("GET /v1/accounts/{name}/containers/{c}/logs", s.containerLogs)
+	mux.HandleFunc("GET /v1/accounts/{name}/containers/{c}/shell", s.shell)
 	return mux
 }
 
@@ -73,6 +83,13 @@ type statusWriter struct {
 func (w *statusWriter) WriteHeader(code int) {
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)
+}
+
+// Unwrap pozwala http.ResponseController (i bibliotece WebSocket) dotrzeć do Hijack/Flush.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
 // audit loguje (do journald) każde żądanie modyfikujące wraz z danymi peera.

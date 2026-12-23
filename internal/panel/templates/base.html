@@ -3,15 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Refresh}}<meta http-equiv="refresh" content="4">{{end}}
 <title>{{.Title}} · Podhost</title>
 <link rel="stylesheet" href="/static/style.css">
+{{block "head" .}}{{end}}
 </head>
 <body>
 <header>
   <a class="brand" href="/">Podhost</a>
   {{if .User}}
   <nav>
-    {{if eq .Role "admin"}}<a href="/accounts">Konta</a>{{else}}<a href="/me">Moje konto</a>{{end}}
+    {{if eq .Role "admin"}}<a href="/accounts">Konta</a>{{else}}<a href="/containers">Kontenery</a><a href="/me">Moje konto</a>{{end}}
   </nav>
   <form class="inline" method="post" action="/logout">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -25,5 +27,6 @@
   {{template "content" .}}
 </main>
 <footer>podhost {{.Version}}</footer>
+{{block "scripts" .}}{{end}}
 </body>
 </html>{{end}}

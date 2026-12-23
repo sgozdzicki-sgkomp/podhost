@@ -44,6 +44,8 @@ type Server struct {
 	loginLimit *ratelimit.Limiter
 	pages      map[string]*template.Template
 	static     http.Handler
+
+	shellCheckEvery time.Duration // jak często sprawdzać ważność sesji otwartych terminali
 }
 
 func NewServer(cfg Config, a Agent) (*Server, error) {
@@ -53,12 +55,16 @@ func NewServer(cfg Config, a Agent) (*Server, error) {
 		sessions:   newSessions(cfg.SessionIdle, cfg.SessionMax),
 		loginLimit: ratelimit.New(10, 10*time.Minute), // per IP; per-user limit jest w agencie
 		pages:      map[string]*template.Template{},
+
+		shellCheckEvery: 15 * time.Second,
 	}
 	funcs := template.FuncMap{
-		"limits": limitsText,
-		"date":   func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") },
+		"limits":     limitsText,
+		"stateLabel": stateLabel,
+		"stateClass": stateClass,
+		"date":       func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") },
 	}
-	for _, p := range []string{"login", "accounts", "account", "me", "error"} {
+	for _, p := range []string{"login", "accounts", "account", "me", "error", "containers", "container", "shell"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/base.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -106,6 +112,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /accounts/{name}/limits", s.authed(agent.RoleAdmin, s.accountLimits))
 	mux.HandleFunc("POST /accounts/{name}/password", s.authed(agent.RoleAdmin, s.accountPassword))
 	mux.HandleFunc("POST /accounts/{name}/delete", s.authed(agent.RoleAdmin, s.accountDelete))
+
+	mux.HandleFunc("GET /containers", s.authed(agent.RoleCustomer, s.containersPage))
+	mux.HandleFunc("POST /containers", s.authed(agent.RoleCustomer, s.containerCreate))
+	mux.HandleFunc("GET /containers/{name}", s.authed(agent.RoleCustomer, s.containerPage))
+	mux.HandleFunc("POST /containers/{name}/start", s.authed(agent.RoleCustomer, s.containerAction("start", "Uruchamianie kontenera…")))
+	mux.HandleFunc("POST /containers/{name}/stop", s.authed(agent.RoleCustomer, s.containerAction("stop", "Zatrzymano kontener.")))
+	mux.HandleFunc("POST /containers/{name}/restart", s.authed(agent.RoleCustomer, s.containerAction("restart", "Restartowanie kontenera…")))
+	mux.HandleFunc("POST /containers/{name}/delete", s.authed(agent.RoleCustomer, s.containerDelete))
+	mux.HandleFunc("GET /containers/{name}/shell", s.authed(agent.RoleCustomer, s.shellPage))
+	mux.HandleFunc("GET /containers/{name}/shell/ws", s.authed(agent.RoleCustomer, s.shellWS))
 
 	mux.HandleFunc("GET /me", s.authed(agent.RoleCustomer, s.mePage))
 	mux.HandleFunc("POST /me/password", s.authed(agent.RoleCustomer, s.mePassword))
@@ -220,6 +236,12 @@ type pageData struct {
 	Accounts []*agent.Account
 	Account  *agent.Account
 	Username string // wartość pola po nieudanym logowaniu
+
+	Containers []agent.ContainerInfo
+	Container  *agent.ContainerInfo
+	Logs       *agent.ContainerLogs
+	Refresh    bool              // odświeżaj stronę (kontener się uruchamia/zatrzymuje)
+	Form       map[string]string // wartości formularza po błędzie walidacji
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, page string, sess *Session, d pageData) {
@@ -250,7 +272,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	case sess.Role == agent.RoleAdmin:
 		http.Redirect(w, r, "/accounts", http.StatusSeeOther)
 	default:
-		http.Redirect(w, r, "/me", http.StatusSeeOther)
+		http.Redirect(w, r, "/containers", http.StatusSeeOther)
 	}
 }
 

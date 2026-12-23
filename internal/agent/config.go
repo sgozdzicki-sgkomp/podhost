@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 // maxSubID to największy dozwolony koniec zakresu (UID 4294967295 jest nieprawidłowy).
@@ -19,6 +20,11 @@ type Config struct {
 	// SubIDBase musi leżeć powyżej UIDMax, żeby zakresy nie nachodziły na prawdziwe UID-y.
 	SubIDBase, SubIDCount uint32
 
+	MaxContainers int           // limit kontenerów na konto
+	MaxShells     int           // limit jednocześnie otwartych terminali na konto
+	ShellIdle     time.Duration // zamknij terminal po tylu bezczynności
+	ShellMax      time.Duration // bezwzględny czas życia terminala
+
 	AdminGroup   string // członkowie tej grupy logują się do panelu jako administratorzy
 	HomeBase     string // gdzie tworzyć katalogi domowe kont lokalnych
 	DefaultShell string // powłoka nowych kont lokalnych
@@ -29,16 +35,20 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		UIDMin:       10000,
-		UIDMax:       59999,
-		SubIDBase:    1000000,
-		SubIDCount:   65536,
-		AdminGroup:   "podhost-admin",
-		HomeBase:     "/home",
-		DefaultShell: "/usr/sbin/nologin",
-		StateDir:     "/var/lib/podhost-agent",
-		SubUIDFile:   "/etc/subuid",
-		SubGIDFile:   "/etc/subgid",
+		UIDMin:        10000,
+		UIDMax:        59999,
+		SubIDBase:     1000000,
+		SubIDCount:    65536,
+		MaxContainers: 10,
+		MaxShells:     5,
+		ShellIdle:     30 * time.Minute,
+		ShellMax:      4 * time.Hour,
+		AdminGroup:    "podhost-admin",
+		HomeBase:      "/home",
+		DefaultShell:  "/usr/sbin/nologin",
+		StateDir:      "/var/lib/podhost-agent",
+		SubUIDFile:    "/etc/subuid",
+		SubGIDFile:    "/etc/subgid",
 	}
 }
 
@@ -60,6 +70,36 @@ func ConfigFromEnv(get func(string) string) (Config, error) {
 				return c, fmt.Errorf("%s: %w", f.key, err)
 			}
 			*f.dst = uint32(n)
+		}
+	}
+	for _, f := range []struct {
+		key string
+		dst *int
+	}{
+		{"PODHOST_MAX_CONTAINERS", &c.MaxContainers},
+		{"PODHOST_MAX_SHELLS", &c.MaxShells},
+	} {
+		if v := get(f.key); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return c, fmt.Errorf("%s: %w", f.key, err)
+			}
+			*f.dst = n
+		}
+	}
+	for _, f := range []struct {
+		key string
+		dst *time.Duration
+	}{
+		{"PODHOST_SHELL_IDLE", &c.ShellIdle},
+		{"PODHOST_SHELL_MAX", &c.ShellMax},
+	} {
+		if v := get(f.key); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil {
+				return c, fmt.Errorf("%s: %w", f.key, err)
+			}
+			*f.dst = d
 		}
 	}
 	for _, f := range []struct {
@@ -88,6 +128,12 @@ func (c Config) Validate() error {
 		return fmt.Errorf("SUBID_COUNT (%d) musi być >= 65536", c.SubIDCount)
 	case c.SubIDBase <= c.UIDMax:
 		return fmt.Errorf("SUBID_BASE (%d) musi być > UID_MAX (%d)", c.SubIDBase, c.UIDMax)
+	case c.MaxContainers < 1 || c.MaxContainers > 1000:
+		return fmt.Errorf("MAX_CONTAINERS (%d) poza zakresem 1-1000", c.MaxContainers)
+	case c.MaxShells < 1 || c.MaxShells > 100:
+		return fmt.Errorf("MAX_SHELLS (%d) poza zakresem 1-100", c.MaxShells)
+	case c.ShellIdle <= 0 || c.ShellMax <= 0:
+		return fmt.Errorf("SHELL_IDLE i SHELL_MAX muszą być dodatnie")
 	case !loginNameRe.MatchString(c.AdminGroup):
 		return fmt.Errorf("ADMIN_GROUP %q: niepoprawna nazwa grupy", c.AdminGroup)
 	case !filepath.IsAbs(c.HomeBase), !filepath.IsAbs(c.DefaultShell), !filepath.IsAbs(c.StateDir):

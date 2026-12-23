@@ -1,5 +1,5 @@
 [Unit]
-Description=Podhost agent (uprzywilejowane operacje na kontach i Quadlet)
+Description=Podhost agent (konta, kontenery, terminale)
 Documentation=man:podman-systemd.unit(5)
 After=network.target nss-user-lookup.target systemd-logind.service
 Wants=nss-user-lookup.target
@@ -11,7 +11,7 @@ User=root
 Group=podhost
 RuntimeDirectory=podhost
 RuntimeDirectoryMode=0750
-# Rejestr kont zarządzanych przez agenta: /var/lib/podhost-agent, tylko root.
+# Rejestr kont i kontenerów: /var/lib/podhost-agent, tylko root.
 # Celowo poza /var/lib/podhost, do którego ma dostęp panel.
 StateDirectory=podhost-agent
 StateDirectoryMode=0700
@@ -19,11 +19,13 @@ EnvironmentFile=-/etc/podhost/agent.env
 ExecStart=/usr/libexec/podhost/podhost-agent
 Restart=on-failure
 RestartSec=2
-# Agent zarządza kontami i plikami w /home, więc izolacja jest umiarkowana.
-NoNewPrivileges=yes
+
+# Agent uruchamia podmana i systemctl --user jako UID klientów. Dlatego tu NIE MA:
+#  - NoNewPrivileges=yes     (zablokowałoby newuidmap/newgidmap, a bez nich rootless Podman nie działa),
+#  - ProtectControlGroups=yes (cgroupy tylko do odczytu psują `podman exec` i limity),
+#  - ProtectKernelTunables=yes.
+# Granicą bezpieczeństwa są UID, user namespaces i cgroupy klientów, a nie piaskownica agenta.
 PrivateTmp=yes
-ProtectKernelTunables=yes
-ProtectControlGroups=yes
 RestrictRealtime=yes
 
 [Install]

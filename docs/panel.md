@@ -19,7 +19,7 @@ logowaniu (wyloguj się i zaloguj ponownie po zmianie grup).
 | Rola | Kto | Co widzi |
 |---|---|---|
 | administrator | członek `podhost-admin` | `/accounts`: lista, tworzenie, przejmowanie, limity, hasła, usuwanie |
-| klient | konto zarządzane przez agenta (z hasłem) | `/me`: własne dane i limity, zmiana hasła |
+| klient | konto zarządzane przez agenta (z hasłem) | `/containers`: tworzenie i obsługa kontenerów, logi, terminal w przeglądarce (`docs/containers.md`); `/me`: własne dane, limity, zmiana hasła |
 
 Klient nigdy nie podaje nazwy konta w żądaniu – panel bierze ją z sesji.
 
@@ -32,7 +32,7 @@ Klient nigdy nie podaje nazwy konta w żądaniu – panel bierze ją z sesji.
 oraz w `/etc/podhost/panel.env`: `PODHOST_PANEL_TRUST_PROXY=true`
 (ciasteczko dostaje wtedy flagę Secure, a limit prób liczy prawdziwe IP z `X-Forwarded-For`).
 Nie wystawiaj panelu na `0.0.0.0` bez TLS i proxy. Caddy zachowuje nagłówek Host, którego panel
-używa do sprawdzania Origin.
+używa do sprawdzania Origin, i obsługuje WebSocket (terminal) bez dodatkowej konfiguracji.
 
 ## Zabezpieczenia
 
@@ -47,4 +47,4 @@ używa do sprawdzania Origin.
 
 - Sesje są w pamięci: restart panelu wylogowuje wszystkich.
 - Brak logowania kont LDAP (patrz `docs/agent-api.md`).
-- Brak stron, domen i kontenerów – to następny etap (Quadlet).
+- Brak domen, publikowania portów i routingu HTTP do kontenerów (warstwa edge). Szczegóły: `docs/containers.md`.

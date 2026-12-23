@@ -11,7 +11,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/example/podhost/internal/agent"
 )
@@ -27,6 +30,15 @@ type Agent interface {
 	SetLimits(ctx context.Context, name string, lim agent.Limits) (*agent.Account, error)
 	SetPassword(ctx context.Context, name, password string) error
 	Delete(ctx context.Context, name string, purge bool) error
+
+	ListContainers(ctx context.Context, account string) ([]agent.ContainerInfo, error)
+	GetContainer(ctx context.Context, account, name string) (*agent.ContainerInfo, error)
+	CreateContainer(ctx context.Context, account string, req agent.CreateContainerRequest) (*agent.ContainerInfo, error)
+	ContainerAction(ctx context.Context, account, name, action string) error
+	DeleteContainer(ctx context.Context, account, name string, purgeData bool) error
+	ContainerLogs(ctx context.Context, account, name string, lines int) (*agent.ContainerLogs, error)
+	// DialShell otwiera WebSocket do terminala kontenera (po gnieździe agenta).
+	DialShell(ctx context.Context, account, name string, cols, rows int) (*websocket.Conn, error)
 }
 
 // APIError to odpowiedź błędu z agenta.
@@ -38,7 +50,10 @@ type APIError struct {
 func (e *APIError) Error() string { return fmt.Sprintf("agent: %d %s", e.Status, e.Message) }
 
 // Client rozmawia z agentem po gnieździe unixowym.
-type Client struct{ hc *http.Client }
+type Client struct {
+	hc *http.Client // zwykłe żądania, z limitem czasu
+	ws *http.Client // handshake WebSocket: ten sam transport, bez limitu czasu
+}
 
 func NewClient(socket string) *Client {
 	tr := &http.Transport{
@@ -47,7 +62,10 @@ func NewClient(socket string) *Client {
 			return d.DialContext(ctx, "unix", socket)
 		},
 	}
-	return &Client{hc: &http.Client{Transport: tr, Timeout: 90 * time.Second}}
+	return &Client{
+		hc: &http.Client{Transport: tr, Timeout: 90 * time.Second},
+		ws: &http.Client{Transport: tr},
+	}
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
@@ -151,4 +169,70 @@ func (c *Client) Delete(ctx context.Context, name string, purge bool) error {
 		p += "?purge=true"
 	}
 	return c.do(ctx, "DELETE", p, nil, nil)
+}
+
+func containerPath(account, name string) string {
+	return "/v1/accounts/" + url.PathEscape(account) + "/containers/" + url.PathEscape(name)
+}
+
+func (c *Client) ListContainers(ctx context.Context, account string) ([]agent.ContainerInfo, error) {
+	var out []agent.ContainerInfo
+	return out, c.do(ctx, "GET", "/v1/accounts/"+url.PathEscape(account)+"/containers", nil, &out)
+}
+
+func (c *Client) GetContainer(ctx context.Context, account, name string) (*agent.ContainerInfo, error) {
+	var out agent.ContainerInfo
+	if err := c.do(ctx, "GET", containerPath(account, name), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) CreateContainer(ctx context.Context, account string, req agent.CreateContainerRequest) (*agent.ContainerInfo, error) {
+	var out agent.ContainerInfo
+	if err := c.do(ctx, "POST", "/v1/accounts/"+url.PathEscape(account)+"/containers", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) ContainerAction(ctx context.Context, account, name, action string) error {
+	return c.do(ctx, "POST", containerPath(account, name)+"/"+url.PathEscape(action), nil, nil)
+}
+
+func (c *Client) DeleteContainer(ctx context.Context, account, name string, purgeData bool) error {
+	p := containerPath(account, name)
+	if purgeData {
+		p += "?purge_data=true"
+	}
+	return c.do(ctx, "DELETE", p, nil, nil)
+}
+
+func (c *Client) ContainerLogs(ctx context.Context, account, name string, lines int) (*agent.ContainerLogs, error) {
+	var out agent.ContainerLogs
+	if err := c.do(ctx, "GET", containerPath(account, name)+"/logs?lines="+strconv.Itoa(lines), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DialShell łączy się z terminalem kontenera. Błąd handshake z agenta (np. 409 "kontener
+// nie działa") wraca jako *APIError, żeby panel mógł go pokazać użytkownikowi.
+func (c *Client) DialShell(ctx context.Context, account, name string, cols, rows int) (*websocket.Conn, error) {
+	u := "ws://agent" + containerPath(account, name) + "/shell?cols=" + strconv.Itoa(cols) + "&rows=" + strconv.Itoa(rows)
+	conn, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPClient: c.ws})
+	if err != nil {
+		if resp != nil && resp.StatusCode >= 400 {
+			var e struct {
+				Error string `json:"error"`
+			}
+			if resp.Body != nil {
+				_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
+			}
+			return nil, &APIError{Status: resp.StatusCode, Message: e.Error}
+		}
+		return nil, err
+	}
+	conn.SetReadLimit(1 << 20)
+	return conn, nil
 }

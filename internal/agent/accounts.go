@@ -62,6 +62,15 @@ type Manager struct {
 
 	authLimit *ratelimit.Limiter // porażki logowania per nazwa użytkownika
 
+	containers containerStore
+	cLocks     sync.Map // konto -> *sync.Mutex (operacje na kontenerach)
+	shellMu    sync.Mutex
+	shells     map[string]int // konto -> liczba otwartych terminali
+
+	// podmieniane w testach
+	spawn     func(c *Cred, argv, env []string, cols, rows uint16) (*ptySession, error)
+	shellArgv func(container string) []string
+
 	chown func(path string, uid, gid int) error // podmieniane w testach
 	now   func() time.Time
 }
@@ -69,8 +78,10 @@ type Manager struct {
 func NewManager(cfg Config, r Runner) *Manager {
 	return &Manager{
 		cfg: cfg, run: r, store: store{dir: cfg.StateDir},
-		authLimit: ratelimit.New(5, 10*time.Minute),
-		chown:     os.Chown, now: time.Now,
+		authLimit:  ratelimit.New(5, 10*time.Minute),
+		containers: containerStore{dir: cfg.StateDir}, shells: map[string]int{},
+		spawn: startPTY, shellArgv: podmanShellArgv,
+		chown: os.Chown, now: time.Now,
 	}
 }
 
@@ -355,7 +366,16 @@ func (m *Manager) Delete(ctx context.Context, name string, purge bool) error {
 	if purge && acc.Source != SourceLocal {
 		return invalidf("purge jest dozwolone tylko dla kont lokalnych utworzonych przez agenta")
 	}
-	return m.teardown(ctx, name, acc.UID, acc.Source, purge)
+	if err := m.teardown(ctx, name, acc.UID, acc.Source, purge); err != nil {
+		return err
+	}
+	// teardown zabił sesje użytkownika (a z nimi kontenery); rejestr przestaje mieć sens
+	unlock := m.lockAccount(name)
+	defer unlock()
+	if err := m.containers.save(name, nil); err != nil {
+		log.Printf("delete %s: usuwanie rejestru kontenerów: %v", name, err)
+	}
+	return nil
 }
 
 // teardown: najpierw rzeczy tolerowane (linger, sesje, limity), potem wymagane

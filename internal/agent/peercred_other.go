@@ -7,6 +7,8 @@ import (
 	"net"
 )
 
+type peerKey struct{}
+
 type PeerCred struct {
 	UID uint32
 	GID uint32

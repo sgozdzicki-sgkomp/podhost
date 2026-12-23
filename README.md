@@ -34,6 +34,8 @@ Maintainer, homepage and license in `packaging/nfpm.yaml` and `packaging/copyrig
 
 ## Panel and agent
 
+Containers and terminal: `docs/containers.md`.
+
 Panel: `docs/panel.md` (login, roles, HTTPS).
 
 API, security model and examples: `docs/agent-api.md`.

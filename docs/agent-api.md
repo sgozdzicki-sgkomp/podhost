@@ -10,6 +10,12 @@ nie da się jej podrobić nagłówkiem). Każde żądanie modyfikujące trafia d
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/healthz` | `ok` |
+| GET/POST | `/v1/accounts/{name}/containers` | lista / utworzenie kontenera (`{"name","image","env","data_path","start"}`) |
+| GET | `/v1/accounts/{name}/containers/{c}` | stan kontenera |
+| POST | `/v1/accounts/{name}/containers/{c}/{start\|stop\|restart}` | akcja (start i restart są asynchroniczne) |
+| DELETE | `/v1/accounts/{name}/containers/{c}[?purge_data=true]` | usunięcie kontenera (opcjonalnie z wolumenem) |
+| GET | `/v1/accounts/{name}/containers/{c}/logs?lines=N` | logi usługi i kontenera |
+| GET (WebSocket) | `/v1/accounts/{name}/containers/{c}/shell?cols=&rows=` | terminal (ramki binarne = bajty, tekstowe `{"type":"resize",...}`) |
 | POST | `/v1/auth` | weryfikacja hasła systemowego i roli (dla panelu) |
 | GET | `/v1/accounts` | lista kont zarządzanych |
 | POST | `/v1/accounts` | utwórz konto lokalne (`useradd`) i skonfiguruj |

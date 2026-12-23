@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/example/podhost/internal/agent"
 )
@@ -21,11 +24,16 @@ type fakeAgent struct {
 	users    map[string][2]string // login -> {hasło, rola}
 	calls    []string
 	down     bool
+
+	containers map[string]*agent.ContainerInfo // "konto/nazwa"
+	logs       agent.ContainerLogs
+	dial       func(account, name string, cols, rows int) (*websocket.Conn, error)
 }
 
 func newFakeAgent() *fakeAgent {
 	return &fakeAgent{
-		accounts: map[string]*agent.Account{},
+		accounts:   map[string]*agent.Account{},
+		containers: map[string]*agent.ContainerInfo{},
 		users: map[string][2]string{
 			"moon":  {"admin-haslo-123", agent.RoleAdmin},
 			"alice": {"alice-haslo-123", agent.RoleCustomer},
@@ -266,8 +274,8 @@ func TestCustomerAccessIsolated(t *testing.T) {
 	e.a.accounts["bob"] = &agent.Account{Name: "bob", UID: 10001, Source: agent.SourceLocal, Home: "/home/bob"}
 	c := e.login("alice", "alice-haslo-123")
 
-	if rec := e.do("GET", "/", c, nil); rec.Header().Get("Location") != "/me" {
-		t.Errorf("klient => /me, jest %s", rec.Header().Get("Location"))
+	if rec := e.do("GET", "/", c, nil); rec.Header().Get("Location") != "/containers" {
+		t.Errorf("klient => /containers, jest %s", rec.Header().Get("Location"))
 	}
 	me := e.do("GET", "/me", c, nil).Body.String()
 	if !strings.Contains(me, "RAM 512M") || strings.Contains(me, "bob") {
@@ -469,4 +477,60 @@ func TestOutputEscaping(t *testing.T) {
 	if strings.Contains(body, "<script>alert") || !strings.Contains(body, "&lt;script&gt;") {
 		t.Errorf("brak escapowania:\n%s", body)
 	}
+}
+
+// ---- kontenery w atrapie ----
+
+func (f *fakeAgent) ListContainers(_ context.Context, account string) ([]agent.ContainerInfo, error) {
+	f.rec("list-containers " + account)
+	var out []agent.ContainerInfo
+	for k, c := range f.containers {
+		if strings.HasPrefix(k, account+"/") {
+			out = append(out, *c)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAgent) GetContainer(_ context.Context, account, name string) (*agent.ContainerInfo, error) {
+	if c, ok := f.containers[account+"/"+name]; ok {
+		return c, nil
+	}
+	return nil, &APIError{Status: 404, Message: "not found: kontener \"" + name + "\""}
+}
+
+func (f *fakeAgent) CreateContainer(_ context.Context, account string, r agent.CreateContainerRequest) (*agent.ContainerInfo, error) {
+	f.rec(fmt.Sprintf("create-container %s %s image=%s start=%v env=%v path=%s", account, r.Name, r.Image, r.Start, r.Env, r.DataPath))
+	if r.Name == "dup" {
+		return nil, &APIError{Status: 409, Message: "conflict: kontener już istnieje"}
+	}
+	if strings.Contains(r.Image, "bad") {
+		return nil, &APIError{Status: 400, Message: "invalid request: niepoprawna nazwa obrazu"}
+	}
+	c := &agent.ContainerInfo{Container: agent.Container{Name: r.Name, Image: "docker.io/library/" + r.Image, Env: r.Env, DataPath: r.DataPath, CreatedAt: time.Now()}, State: "inactive"}
+	f.containers[account+"/"+r.Name] = c
+	return c, nil
+}
+
+func (f *fakeAgent) ContainerAction(_ context.Context, account, name, action string) error {
+	f.rec("container-" + action + " " + account + " " + name)
+	return nil
+}
+
+func (f *fakeAgent) DeleteContainer(_ context.Context, account, name string, purge bool) error {
+	f.rec(fmt.Sprintf("container-delete %s %s purge=%v", account, name, purge))
+	delete(f.containers, account+"/"+name)
+	return nil
+}
+
+func (f *fakeAgent) ContainerLogs(context.Context, string, string, int) (*agent.ContainerLogs, error) {
+	return &f.logs, nil
+}
+
+func (f *fakeAgent) DialShell(_ context.Context, account, name string, cols, rows int) (*websocket.Conn, error) {
+	f.rec(fmt.Sprintf("dial-shell %s %s %dx%d", account, name, cols, rows))
+	if f.dial == nil {
+		return nil, &APIError{Status: 409, Message: "conflict: kontener nie działa (stan: inactive)"}
+	}
+	return f.dial(account, name, cols, rows)
 }

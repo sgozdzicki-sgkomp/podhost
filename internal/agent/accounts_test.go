@@ -21,8 +21,12 @@ type fakeRunner struct {
 	homeDir string
 	nextUID int
 
-	groups    map[string]string // nazwa -> linia /etc/group
-	passwords map[string]string // użytkownik -> hasło (ustawiane przez chpasswd)
+	units          map[string]string // plik unitu (zapisany "jako użytkownik") -> treść
+	active         map[string]string // usługa -> ActiveState
+	stdins         []string          // stdin kolejnych wywołań RunAs (do asercji)
+	quadletRejects bool              // symuluje odrzucenie definicji przez Quadlet
+	groups         map[string]string // nazwa -> linia /etc/group
+	passwords      map[string]string // użytkownik -> hasło (ustawiane przez chpasswd)
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
@@ -98,10 +102,14 @@ func newTestManager(t *testing.T) (*Manager, *fakeRunner) {
 	os.MkdirAll(cfg.HomeBase, 0o755)
 	fr := &fakeRunner{
 		users: map[string]string{}, groups: map[string]string{}, passwords: map[string]string{},
+		units: map[string]string{}, active: map[string]string{},
 		homeDir: cfg.HomeBase, nextUID: 10000,
 	}
 	m := NewManager(cfg, fr)
 	m.chown = func(string, int, int) error { return nil }
+	m.spawn = func(*Cred, []string, []string, uint16, uint16) (*ptySession, error) {
+		return nil, errors.New("spawn niepodmieniony")
+	}
 	m.now = func() time.Time { return time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC) }
 	return m, fr
 }
@@ -321,4 +329,64 @@ func TestParsePasswd(t *testing.T) {
 	if _, err := parsePasswd("garbage"); err == nil {
 		t.Error("oczekiwano błędu")
 	}
+}
+
+// RunAs udaje polecenia uruchamiane w imieniu użytkownika: zapis/usunięcie pliku unitu,
+// systemctl --user (show/start/stop) i podman.
+func (f *fakeRunner) RunAs(_ context.Context, c Cred, stdin string, name string, args ...string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	line := fmt.Sprintf("as:%d %s %s", c.UID, name, strings.Join(args, " "))
+	f.calls = append(f.calls, line)
+	f.stdins = append(f.stdins, stdin)
+	if f.failOn != "" && strings.HasPrefix(line, f.failOn) {
+		return "", &CmdError{Cmd: name, Args: args, ExitCode: 1, Stderr: "boom"}
+	}
+	switch name {
+	case "sh":
+		file := args[len(args)-1]
+		if strings.Contains(args[1], "cat >") {
+			f.units[file] = stdin
+		} else {
+			delete(f.units, file)
+		}
+	case "systemctl":
+		return f.systemctlUser(args), nil
+	}
+	return "", nil
+}
+
+func (f *fakeRunner) systemctlUser(args []string) string {
+	verb := args[1] // args[0] == "--user"
+	var units []string
+	for _, a := range args[2:] {
+		if strings.HasSuffix(a, ".service") {
+			units = append(units, a)
+		}
+	}
+	switch verb {
+	case "start", "restart":
+		for _, u := range units {
+			f.active[u] = "active"
+		}
+	case "stop":
+		for _, u := range units {
+			f.active[u] = "inactive"
+		}
+	case "show":
+		var b strings.Builder
+		for _, u := range units {
+			load := "not-found"
+			if _, ok := f.units[strings.TrimSuffix(u, ".service")+".container"]; ok && !f.quadletRejects {
+				load = "loaded"
+			}
+			st := f.active[u]
+			if st == "" {
+				st = "inactive"
+			}
+			fmt.Fprintf(&b, "Id=%s\nLoadState=%s\nActiveState=%s\nSubState=x\nResult=success\n\n", u, load, st)
+		}
+		return b.String()
+	}
+	return ""
 }
