@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/example/podhost/internal/ratelimit"
+	"github.com/sgozdzicki-sgkomp/podhost/internal/ratelimit"
 )
 
 var nameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,30}$`)
