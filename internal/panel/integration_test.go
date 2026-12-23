@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/example/podhost/internal/agent"
+	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
 // sysRunner udaje polecenia systemowe potrzebne do logowania.

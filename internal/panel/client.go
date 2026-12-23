@@ -16,7 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/example/podhost/internal/agent"
+	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
 // Agent to API agenta używane przez panel (interfejs ułatwia testy).

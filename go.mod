@@ -1,4 +1,4 @@
-module github.com/example/podhost
+module github.com/sgozdzicki-sgkomp/podhost
 
 go 1.23
 

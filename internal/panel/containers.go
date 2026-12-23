@@ -14,7 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/example/podhost/internal/agent"
+	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
 // Wszystkie operacje na kontenerach dotyczą wyłącznie konta z sesji (sess.User).

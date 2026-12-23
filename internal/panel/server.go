@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/example/podhost/internal/agent"
-	"github.com/example/podhost/internal/ratelimit"
+	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
+	"github.com/sgozdzicki-sgkomp/podhost/internal/ratelimit"
 )
 
 //go:embed templates/*.html static/*
