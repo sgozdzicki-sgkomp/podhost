@@ -1,0 +1,41 @@
+{{define "content"}}
+{{with .Container}}
+<p><a href="/containers">← wszystkie kontenery</a></p>
+<h1>{{.Name}} <span class="badge {{stateClass .State}}">{{stateLabel .State}}</span></h1>
+
+<section class="card">
+  <table class="kv">
+    <tr><th>Obraz</th><td><code>{{.Image}}</code></td></tr>
+    <tr><th>Stan</th><td>{{stateLabel .State}}{{if .Detail}} <small class="muted">({{.Detail}})</small>{{end}}</td></tr>
+    <tr><th>Zmienne</th><td>{{range $k, $v := .Env}}<code>{{$k}}={{$v}}</code> {{else}}<span class="muted">brak</span>{{end}}</td></tr>
+    <tr><th>Trwałe dane</th><td>{{if .DataPath}}<code>{{.DataPath}}</code>{{else}}<span class="muted">brak (system plików znika po zatrzymaniu)</span>{{end}}</td></tr>
+    <tr><th>Utworzono</th><td>{{date .CreatedAt}}</td></tr>
+  </table>
+  <div class="actions">
+    {{if eq .State "active"}}<a class="btn" href="/containers/{{.Name}}/shell">Otwórz terminal</a>{{end}}
+    <form class="inline" method="post" action="/containers/{{.Name}}/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Uruchom</button></form>
+    <form class="inline" method="post" action="/containers/{{.Name}}/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Restartuj</button></form>
+    <form class="inline" method="post" action="/containers/{{.Name}}/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Zatrzymaj</button></form>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Logi</h2>
+  <h3>Kontener</h3>
+  {{if $.Logs.Container}}<pre>{{$.Logs.Container}}</pre>{{else}}<p class="muted">Brak wyjścia kontenera.</p>{{end}}
+  <h3>Usługa (pobieranie obrazu, błędy startu)</h3>
+  {{if $.Logs.Service}}<pre>{{$.Logs.Service}}</pre>{{else}}<p class="muted">Brak wpisów.</p>{{end}}
+  <p class="muted"><a href="/containers/{{.Name}}">Odśwież</a></p>
+</section>
+
+<section class="card danger">
+  <h2>Usuń kontener</h2>
+  <form method="post" action="/containers/{{.Name}}/delete" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    {{if .DataPath}}<label class="check"><input type="checkbox" name="purge_data"> Usuń też trwałe dane (<b>bezpowrotnie</b>)</label>{{end}}
+    <label>Aby potwierdzić, wpisz <code>{{.Name}}</code> <input name="confirm_name" required placeholder="{{.Name}}"></label>
+    <button type="submit" class="btn-danger">Usuń kontener</button>
+  </form>
+</section>
+{{end}}
+{{end}}

@@ -1,0 +1,43 @@
+{{define "content"}}
+<h1>Kontenery</h1>
+<p class="muted">Kontenery działają jako Twoje konto systemowe (rootless Podman), w ramach limitów zasobów konta.
+Zawartość kontenera znika po jego zatrzymaniu; trwałe dane trzymaj w katalogu podanym jako „ścieżka danych”.</p>
+
+<section class="card">
+  <table>
+    <thead><tr><th>Nazwa</th><th>Obraz</th><th>Stan</th></tr></thead>
+    <tbody>
+    {{range .Containers}}
+      <tr>
+        <td><a href="/containers/{{.Name}}">{{.Name}}</a></td>
+        <td><code>{{.Image}}</code></td>
+        <td><span class="badge {{stateClass .State}}">{{stateLabel .State}}</span>{{if .Detail}} <small class="muted">{{.Detail}}</small>{{end}}</td>
+      </tr>
+    {{else}}
+      <tr><td colspan="3" class="muted">Brak kontenerów. Utwórz pierwszy poniżej.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Nowy kontener</h2>
+  <form method="post" action="/containers" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="grid2">
+      <label>Nazwa <input name="name" pattern="[a-z][a-z0-9\-]{1,30}" placeholder="np. web" value="{{.Form.name}}" required></label>
+      <label>Obraz <input name="image" placeholder="np. nginx:alpine lub ghcr.io/org/app:1.0" value="{{.Form.image}}" required></label>
+    </div>
+    <label>Zmienne środowiskowe (jedna na linię, <code>NAZWA=wartość</code>)
+      <textarea name="env" rows="3" placeholder="MODE=prod">{{.Form.env}}</textarea>
+    </label>
+    <label>Ścieżka trwałych danych w kontenerze (opcjonalnie)
+      <input name="data_path" placeholder="np. /usr/share/nginx/html" value="{{.Form.data_path}}">
+    </label>
+    <label class="check"><input type="checkbox" name="start" checked> Uruchom po utworzeniu</label>
+    <button type="submit">Utwórz kontener</button>
+  </form>
+  <p class="muted">Obrazy bez rejestru (np. <code>nginx</code>) są pobierane z docker.io. Pierwsze uruchomienie może potrwać (pobieranie obrazu).
+  Wartości zmiennych: litery, cyfry i znaki <code>_ @ + = : , . / -</code>.</p>
+</section>
+{{end}}

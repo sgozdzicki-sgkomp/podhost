@@ -1,0 +1,71 @@
+package panel
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// Client.DialShell przez PRAWDZIWE gniazdo unixowe (jak w produkcji): transport z DialContext
+// na unix socket + handshake WebSocket + mapowanie błędów HTTP agenta na *APIError.
+func TestClientDialShellOverUnixSocket(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "agent.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/accounts/alice/containers/web/shell", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("cols") != "101" || r.URL.Query().Get("rows") != "33" {
+			http.Error(w, "zły rozmiar", 400)
+			return
+		}
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		typ, data, err := c.Read(r.Context())
+		if err == nil {
+			c.Write(r.Context(), typ, append([]byte("echo:"), data...))
+		}
+		c.Close(websocket.StatusNormalClosure, "koniec")
+	})
+	mux.HandleFunc("GET /v1/accounts/alice/containers/stopped/shell", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(409)
+		w.Write([]byte(`{"error":"conflict: kontener nie działa (stan: inactive)"}`))
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := NewClient(sock)
+	conn, err := c.DialShell(ctx, "alice", "web", 101, 33)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	conn.Write(ctx, websocket.MessageBinary, []byte("hi"))
+	_, data, err := conn.Read(ctx)
+	if err != nil || string(data) != "echo:hi" {
+		t.Fatalf("%q %v", data, err)
+	}
+
+	_, err = c.DialShell(ctx, "alice", "stopped", 80, 24)
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.Status != 409 || ae.Message != "conflict: kontener nie działa (stan: inactive)" {
+		t.Fatalf("oczekiwano APIError 409, jest %v", err)
+	}
+	if _, err = c.DialShell(ctx, "alice", "nie-ma", 80, 24); !errors.As(err, &ae) || ae.Status != 404 {
+		t.Fatalf("oczekiwano 404, jest %v", err)
+	}
+}

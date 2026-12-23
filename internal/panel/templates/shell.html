@@ -1,0 +1,15 @@
+{{define "head"}}<link rel="stylesheet" href="/static/vendor/xterm.css">{{end}}
+{{define "content"}}
+{{with .Container}}
+<p><a href="/containers/{{.Name}}">← {{.Name}}</a></p>
+<h1>Terminal: {{.Name}}</h1>
+<div id="terminal" class="terminal" data-ws="/containers/{{.Name}}/shell/ws"></div>
+<p id="term-status" class="muted">Łączenie…</p>
+<p class="muted">Powłoka działa wewnątrz kontenera. Sesja kończy się po wylogowaniu, po okresie bezczynności lub po zamknięciu strony.</p>
+{{end}}
+{{end}}
+{{define "scripts"}}
+<script src="/static/vendor/xterm.js"></script>
+<script src="/static/vendor/addon-fit.js"></script>
+<script src="/static/terminal.js"></script>
+{{end}}
