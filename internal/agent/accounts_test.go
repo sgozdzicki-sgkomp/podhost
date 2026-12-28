@@ -13,22 +13,22 @@ import (
 	"time"
 )
 
-// fakeRunner zapisuje wywołania i udaje getent/useradd.
+// fakeRunner records calls and mocks getent/useradd.
 type fakeRunner struct {
 	mu      sync.Mutex
 	calls   []string
 	users   map[string]string // nazwa -> linia passwd
-	failOn  string            // prefiks polecenia, które ma się nie udać
+	failOn  string            // Prefix of the command that should fail.
 	homeDir string
 	nextUID int
 
-	units          map[string]string // plik unitu (zapisany "jako użytkownik") -> treść
-	active         map[string]string // usługa -> ActiveState
-	stdins         []string          // stdin kolejnych wywołań RunAs (do asercji)
-	escapeBind     bool              // symuluje bind mount wskazujący poza katalog projektu
-	quadletRejects bool              // symuluje odrzucenie definicji przez Quadlet
+	units          map[string]string // Unit file (written "as the user") -> contents.
+	active         map[string]string // Service -> ActiveState.
+	stdins         []string          // stdin from RunAs calls (for assertions).
+	escapeBind     bool              // Simulate a bind mount resolving outside the project directory.
+	quadletRejects bool              // Simulates Quadlet rejecting a definition.
 	groups         map[string]string // nazwa -> linia /etc/group
-	passwords      map[string]string // użytkownik -> hasło (ustawiane przez chpasswd)
+	passwords      map[string]string // Username -> password (set by chpasswd).
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
@@ -132,16 +132,16 @@ func TestCreateAccount(t *testing.T) {
 		}
 	}
 	if !fr.has("useradd --create-home --home-dir " + filepath.Join(m.cfg.HomeBase, "alice")) {
-		t.Errorf("brak useradd: %v", fr.calls)
+		t.Errorf("missing useradd: %v", fr.calls)
 	}
 	if !fr.has("useradd") || !strings.Contains(strings.Join(fr.calls, "\n"), "-K UID_MIN=10000 -K UID_MAX=59999 alice") {
 		t.Errorf("useradd bez zakresu UID: %v", fr.calls)
 	}
 	if !(fr.index("loginctl enable-linger alice") < fr.index("systemctl set-property")) {
-		t.Errorf("linger powinien poprzedzać limity: %v", fr.calls)
+		t.Errorf("linger should be enabled before limits are applied: %v", fr.calls)
 	}
 	if !fr.has("systemctl set-property user-10000.slice MemoryMax=512M CPUQuota=50% TasksMax=256 IOWeight=100") {
-		t.Errorf("brak set-property: %v", fr.calls)
+		t.Errorf("missing set-property: %v", fr.calls)
 	}
 	if st, _ := os.Stat(acc.Home); st.Mode().Perm() != 0o700 {
 		t.Errorf("home ma prawa %v", st.Mode().Perm())
@@ -151,9 +151,9 @@ func TestCreateAccount(t *testing.T) {
 		t.Fatalf("rekord: %+v %v", got, err)
 	}
 
-	// drugi raz: konflikt
+	// Repeating the operation returns a conflict.
 	if _, err := m.Create(context.Background(), CreateRequest{Name: "alice"}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("oczekiwano ErrConflict, jest %v", err)
+		t.Fatalf("expected ErrConflict, got %v", err)
 	}
 }
 
@@ -161,14 +161,14 @@ func TestCreateValidation(t *testing.T) {
 	m, fr := newTestManager(t)
 	for _, name := range []string{"", "A", "-rf", "root", "a b", "../x", "x;y", strings.Repeat("a", 40), "podhost"} {
 		if _, err := m.Create(context.Background(), CreateRequest{Name: name}); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%q: oczekiwano ErrInvalid, jest %v", name, err)
+			t.Errorf("%q: expected ErrInvalid, got %v", name, err)
 		}
 	}
 	if _, err := m.Create(context.Background(), CreateRequest{Name: "ok-user", Limits: Limits{MemoryMax: "x"}}); !errors.Is(err, ErrInvalid) {
-		t.Errorf("złe limity: %v", err)
+		t.Errorf("invalid limits: %v", err)
 	}
 	if len(fr.calls) != 0 {
-		t.Errorf("walidacja nie powinna uruchamiać poleceń: %v", fr.calls)
+		t.Errorf("validation should not run commands: %v", fr.calls)
 	}
 }
 
@@ -177,26 +177,26 @@ func TestCreateRollsBackOnFailure(t *testing.T) {
 	fr.failOn = "systemctl set-property"
 	_, err := m.Create(context.Background(), CreateRequest{Name: "bob", Limits: Limits{MemoryMax: "1G"}})
 	if err == nil {
-		t.Fatal("oczekiwano błędu")
+		t.Fatal("expected an error")
 	}
 	if !fr.has("userdel --remove bob") {
-		t.Errorf("brak rollbacku userdel: %v", fr.calls)
+		t.Errorf("missing userdel rollback: %v", fr.calls)
 	}
 	if _, ok := fr.users["bob"]; ok {
-		t.Error("użytkownik powinien zostać usunięty")
+		t.Error("user should have been deleted")
 	}
 	if _, err := m.Get("bob"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("rekord nie powinien istnieć: %v", err)
+		t.Errorf("record should not exist: %v", err)
 	}
 	if got := readFile(t, m.cfg.SubUIDFile); got != "" {
-		t.Errorf("subuid nie posprzątany: %q", got)
+		t.Errorf("subuid was not cleaned up: %q", got)
 	}
 }
 
 func TestAdoptExternal(t *testing.T) {
 	m, fr := newTestManager(t)
 	home := filepath.Join(m.cfg.HomeBase, "carol")
-	fr.users["carol"] = "carol:*:10005:10005:LDAP:" + home + ":/bin/bash" // dom nie istnieje
+	fr.users["carol"] = "carol:*:10005:10005:LDAP:" + home + ":/bin/bash" // Home does not exist yet.
 
 	acc, err := m.Adopt(context.Background(), "carol", Limits{TasksMax: "100"})
 	if err != nil {
@@ -206,21 +206,21 @@ func TestAdoptExternal(t *testing.T) {
 		t.Fatalf("%+v", acc)
 	}
 	if st, err := os.Stat(home); err != nil || st.Mode().Perm() != 0o700 {
-		t.Errorf("home nie utworzony poprawnie: %v %v", st, err)
+		t.Errorf("home was not created correctly: %v %v", st, err)
 	}
 	if fr.has("useradd") {
-		t.Error("adopt nie może tworzyć konta")
+		t.Error("adopt must not create an account")
 	}
 
-	// usunięcie konta zewnętrznego nie woła userdel i nie rusza home
+	// Deleting an external account must not call userdel or change its home directory.
 	if err := m.Delete(context.Background(), "carol", false); err != nil {
 		t.Fatal(err)
 	}
 	if fr.has("userdel") {
-		t.Errorf("userdel dla konta zewnętrznego: %v", fr.calls)
+		t.Errorf("userdel called for an external account: %v", fr.calls)
 	}
 	if _, err := os.Stat(home); err != nil {
-		t.Error("home konta zewnętrznego nie powinien zniknąć")
+		t.Error("external account home directory should remain")
 	}
 	if got := readFile(t, m.cfg.SubUIDFile); got != "" {
 		t.Errorf("subuid: %q", got)
@@ -234,17 +234,17 @@ func TestAdoptRefusesOutOfRange(t *testing.T) {
 	fr.users["erin"] = "erin:x:70000:70000::/home/erin:/bin/bash"
 	for _, n := range []string{"dave", "erin"} {
 		if _, err := m.Adopt(context.Background(), n, Limits{}); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: oczekiwano ErrInvalid, jest %v", n, err)
+			t.Errorf("%s: expected ErrInvalid, got %v", n, err)
 		}
 	}
 	if _, err := m.Adopt(context.Background(), "root", Limits{}); !errors.Is(err, ErrInvalid) {
-		t.Errorf("root powinien być odrzucony (nazwa zarezerwowana): %v", err)
+		t.Errorf("root should be rejected (reserved name): %v", err)
 	}
 	if _, err := m.Adopt(context.Background(), "ghost", Limits{}); !errors.Is(err, ErrNotFound) {
-		t.Errorf("nieistniejący: %v", err)
+		t.Errorf("nonexistent account: %v", err)
 	}
 	if fr.has("loginctl") || fr.has("systemctl") {
-		t.Errorf("żadne zmiany nie powinny zajść: %v", fr.calls)
+		t.Errorf("no changes should have been made: %v", fr.calls)
 	}
 }
 
@@ -258,16 +258,16 @@ func TestDeleteLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !fr.has("userdel frank") || fr.has("userdel --remove") {
-		t.Errorf("bez purge nie wolno usuwać home: %v", fr.calls)
+		t.Errorf("home directory must not be removed without purge: %v", fr.calls)
 	}
 	if !(fr.index("loginctl disable-linger frank") < fr.index("loginctl terminate-user frank")) {
-		t.Errorf("kolejność: %v", fr.calls)
+		t.Errorf("call order: %v", fr.calls)
 	}
 	if !fr.has("systemctl revert " + sliceUnit(acc.UID)) {
-		t.Errorf("brak revert: %v", fr.calls)
+		t.Errorf("missing revert: %v", fr.calls)
 	}
 	if _, err := m.Get("frank"); !errors.Is(err, ErrNotFound) {
-		t.Error("rekord powinien zniknąć")
+		t.Error("record should have been removed")
 	}
 }
 
@@ -286,10 +286,10 @@ func TestDeleteRefusesUnmanaged(t *testing.T) {
 	m, fr := newTestManager(t)
 	fr.users["henry"] = "henry:x:10010:10010::/home/henry:/bin/bash"
 	if err := m.Delete(context.Background(), "henry", true); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("oczekiwano ErrNotFound, jest %v", err)
+		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 	if fr.has("userdel") || fr.has("loginctl") {
-		t.Errorf("nie wolno ruszać kont bez rekordu: %v", fr.calls)
+		t.Errorf("accounts without a record must not be modified: %v", fr.calls)
 	}
 }
 
@@ -300,7 +300,7 @@ func TestPurgeRefusedForExternal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := m.Delete(context.Background(), "ivy", true); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("oczekiwano ErrInvalid, jest %v", err)
+		t.Fatalf("expected ErrInvalid, got %v", err)
 	}
 }
 
@@ -329,11 +329,11 @@ func TestParsePasswd(t *testing.T) {
 		t.Fatalf("%+v %v", e, err)
 	}
 	if _, err := parsePasswd("garbage"); err == nil {
-		t.Error("oczekiwano błędu")
+		t.Error("expected an error")
 	}
 }
 
-// RunAs udaje polecenia uruchamiane w imieniu użytkownika: zapis/usunięcie pliku unitu,
+// RunAs mocks commands run on behalf of a user: writing/removing a unit file,
 // systemctl --user (show/start/stop) i podman.
 func (f *fakeRunner) RunAs(_ context.Context, c Cred, stdin string, name string, args ...string) (string, error) {
 	f.mu.Lock()
@@ -346,7 +346,7 @@ func (f *fakeRunner) RunAs(_ context.Context, c Cred, stdin string, name string,
 	}
 	switch name {
 	case "sh":
-		// args: -c <skrypt> sh <ścieżki względne do $HOME...>; klucz w f.units to nazwa pliku
+		// args: -c <script> sh <paths relative to $HOME...>; f.units is keyed by file name.
 		script, rels := args[1], args[3:]
 		switch script {
 		case writeRelScript:
@@ -357,7 +357,7 @@ func (f *fakeRunner) RunAs(_ context.Context, c Cred, stdin string, name string,
 			}
 		case checkBindsScript:
 			if f.escapeBind {
-				return "", &CmdError{Cmd: name, Args: args, ExitCode: 3, Stderr: "bind mount " + rels[1] + " wskazuje poza katalog projektu"}
+				return "", &CmdError{Cmd: name, Args: args, ExitCode: 3, Stderr: "bind mount " + rels[1] + " points outside the project directory"}
 			}
 		}
 	case "systemctl":
@@ -406,7 +406,7 @@ func (f *fakeRunner) systemctlUser(args []string) string {
 	return ""
 }
 
-// anyCall zwraca liczbę wywołań zawierających podciąg.
+// anyCall returns the number of calls containing a substring.
 func (f *fakeRunner) anyCall(sub string) int {
 	n := 0
 	for _, c := range f.calls {

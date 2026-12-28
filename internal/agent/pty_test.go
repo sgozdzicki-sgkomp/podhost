@@ -36,12 +36,12 @@ func TestPTYBasic(t *testing.T) {
 	defer p.Close()
 	out := readAll(t, p)
 	if !strings.Contains(out, "hello") || !strings.Contains(out, "30 100") || !strings.Contains(out, "TTY") {
-		t.Fatalf("wyjście: %q", out)
+		t.Fatalf("output: %q", out)
 	}
 	select {
 	case <-p.Done():
 	case <-time.After(2 * time.Second):
-		t.Fatal("proces powinien się zakończyć")
+		t.Fatal("process should have exited")
 	}
 }
 
@@ -56,7 +56,7 @@ func TestPTYResize(t *testing.T) {
 	}
 	p.Write([]byte("\n"))
 	if out := readAll(t, p); !strings.Contains(out, "43 132") {
-		t.Fatalf("wyjście: %q", out)
+		t.Fatalf("output: %q", out)
 	}
 }
 
@@ -68,10 +68,10 @@ func TestPTYCloseGraceful(t *testing.T) {
 	start := time.Now()
 	p.Close() // Ctrl-C zabija sleep
 	if d := time.Since(start); d > 3*time.Second {
-		t.Errorf("zamknięcie trwało %s", d)
+		t.Errorf("close took %s", d)
 	}
 	if !p.exited() {
-		t.Error("proces powinien być zakończony")
+		t.Error("process should have exited")
 	}
 }
 
@@ -87,13 +87,13 @@ func TestPTYCloseEscalatesToKill(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	p.Close()
 	if !p.exited() {
-		t.Fatal("SIGKILL powinien zakończyć proces")
+		t.Fatal("SIGKILL should have terminated the process")
 	}
 }
 
 func TestPTYDropsPrivileges(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("wymaga roota")
+		t.Skip("requires root")
 	}
 	c := &Cred{Name: "nobody", UID: 65534, GID: 65534, Home: "/"}
 	p, err := startPTY(c, []string{"/bin/sh", "-c", "id -u; id -g; id -G; tty >/dev/null && echo TTYOK; stat -c %u $(tty)"}, testEnv, 80, 24)
@@ -103,8 +103,8 @@ func TestPTYDropsPrivileges(t *testing.T) {
 	defer p.Close()
 	out := strings.ReplaceAll(readAll(t, p), "\r", "")
 	lines := strings.Fields(out)
-	// uid, gid, grupy (tylko gid, bez grup roota), TTYOK, właściciel urządzenia
+	// UID, GID, groups (only the primary GID, no root groups), TTYOK, device owner.
 	if len(lines) < 5 || lines[0] != "65534" || lines[1] != "65534" || lines[2] != "65534" || lines[3] != "TTYOK" || lines[4] != "65534" {
-		t.Fatalf("wyjście: %q", out)
+		t.Fatalf("output: %q", out)
 	}
 }

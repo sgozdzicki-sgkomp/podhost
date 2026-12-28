@@ -1,5 +1,5 @@
 {{define "base"}}<!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,12 +13,12 @@
   <a class="brand" href="/">Podhost</a>
   {{if .User}}
   <nav>
-    {{if eq .Role "admin"}}<a href="/accounts">Konta</a>{{else}}<a href="/containers">Kontenery</a><a href="/projects">Projekty</a><a href="/me">Moje konto</a>{{end}}
+    {{if eq .Role "admin"}}<a href="/accounts">Accounts</a>{{else}}<a href="/containers">Containers</a><a href="/projects">Projects</a><a href="/me">My account</a>{{end}}
   </nav>
   <form class="inline" method="post" action="/logout">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <span class="who">{{.User}} <small>({{.RoleLabel}})</small></span>
-    <button class="link" type="submit">Wyloguj</button>
+    <button class="link" type="submit">Log out</button>
   </form>
   {{end}}
 </header>

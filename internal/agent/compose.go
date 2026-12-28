@@ -13,18 +13,16 @@ import (
 	yaml "github.com/sgozdzicki-sgkomp/podhost/internal/yamlv3"
 )
 
-// Obsługa pliku docker-compose.yaml: wąski, ŚCISŁY podzbiór specyfikacji, tłumaczony na
-// kontenery Quadlet. Zasada: dozwolone jest tylko to, co jawnie obsługujemy; wszystko inne
-// kończy się błędem z wyjaśnieniem. Nic nie jest po cichu ignorowane poza kilkoma
-// niegroźnymi polami (patrz ignoredKeys), o czym użytkownik dostaje ostrzeżenie.
+// Compose file support: a narrow, strict subset of the specification translated into
+// Quadlet containers. Only explicitly supported features are allowed; everything else
+// returns a descriptive error. A few harmless fields (see ignoredKeys) are ignored with a warning.
 //
-// Co z izolacją? Rootless Podman uruchamia kontener jako UID klienta, więc kontener nie może
-// niczego, czego nie mógłby klient na hoście (nie przeczyta /etc/shadow, nie zapisze w /etc).
-// ALE pozwala na rzeczy, które łamią izolację między klientami, a nie uprawnienia roota:
-// bind mount dowolnego katalogu czytelnego dla klienta, network_mode: host (dostęp do
-// 127.0.0.1 hosta i usług innych klientów), pid: host (lista procesów innych klientów),
-// urządzenia, gniazda D-Bus. Dlatego te opcje są tu zablokowane, a bind mounty możliwe tylko
-// z katalogu projektu klienta.
+// Rootless Podman runs containers as the customer's UID, so a container cannot do anything
+// the customer could not do on the host (for example, it cannot read /etc/shadow or write to /etc).
+// However, some options can break isolation between customers without granting root access:
+// arbitrary readable host bind mounts, network_mode: host (access to host loopback and other
+// customers' services), pid: host (visibility into other customers' processes), devices, and D-Bus
+// sockets. These options are blocked; bind mounts are restricted to the customer's project directory.
 
 const (
 	maxComposeBytes    = 128 << 10
@@ -44,61 +42,61 @@ var (
 	nameCharRe    = regexp.MustCompile(`[A-Za-z_]`)
 )
 
-// securityKeys: opcje zablokowane ze względów bezpieczeństwa (łamią izolację klientów).
+// securityKeys lists options blocked because they break customer isolation.
 var securityKeys = map[string]string{
-	"privileged":          "pełne uprawnienia kontenera",
-	"network_mode":        "współdzielenie sieci z hostem (dostęp do usług na 127.0.0.1 innych klientów)",
-	"pid":                 "dostęp do procesów hosta",
-	"ipc":                 "współdzielenie pamięci IPC z hostem",
-	"uts":                 "współdzielenie przestrzeni nazw hosta",
-	"userns_mode":         "zmiana mapowania użytkowników",
-	"cgroup_parent":       "wybór cgroupy poza limitami konta",
-	"cgroup":              "wybór trybu cgroup",
-	"cap_add":             "dodatkowe uprawnienia (capabilities)",
-	"devices":             "dostęp do urządzeń hosta",
-	"device_cgroup_rules": "dostęp do urządzeń hosta",
-	"security_opt":        "wyłączanie zabezpieczeń kontenera",
-	"sysctls":             "zmiana parametrów jądra",
-	"volumes_from":        "montowanie wolumenów innych kontenerów",
-	"runtime":             "wybór środowiska uruchomieniowego",
+	"privileged":          "privileged container access",
+	"network_mode":        "sharing the host network (including access to other customers' services on 127.0.0.1)",
+	"pid":                 "access to host processes",
+	"ipc":                 "sharing the host IPC namespace",
+	"uts":                 "sharing the host UTS namespace",
+	"userns_mode":         "changing user namespace mappings",
+	"cgroup_parent":       "selecting a cgroup outside the account's limits",
+	"cgroup":              "selecting the cgroup mode",
+	"cap_add":             "adding capabilities",
+	"devices":             "access to host devices",
+	"device_cgroup_rules": "access to host devices",
+	"security_opt":        "disabling container security features",
+	"sysctls":             "changing kernel parameters",
+	"volumes_from":        "mounting volumes from other containers",
+	"runtime":             "selecting a runtime",
 }
 
-// unsupportedKeys: bezpieczne, ale jeszcze nieobsługiwane.
+// unsupportedKeys lists safe features that are not supported yet.
 var unsupportedKeys = map[string]string{
-	"ports":       "publikowanie portów nie jest jeszcze dostępne (usuń sekcję; usługi w projekcie widzą się po nazwach)",
-	"build":       "budowanie obrazów nie jest wspierane (użyj gotowego obrazu: image)",
-	"env_file":    "użyj sekcji environment",
-	"entrypoint":  "nadpisywanie entrypoint nie jest wspierane (użyj command)",
-	"healthcheck": "healthcheck nie jest jeszcze wspierany",
-	"deploy":      "sekcja deploy nie jest wspierana (limity ustawia administrator dla konta)",
-	"networks":    "wszystkie usługi projektu dzielą jedną sieć; usuń sekcję networks",
-	"links":       "usługi widzą się po nazwach w sieci projektu; usuń links",
-	"tmpfs":       "tmpfs nie jest jeszcze wspierany",
-	"secrets":     "secrets nie są wspierane",
-	"configs":     "configs nie są wspierane",
-	"extra_hosts": "extra_hosts nie jest wspierane",
-	"dns":         "dns nie jest wspierane",
-	"hostname":    "hostname nie jest wspierany (usługi widzą się po nazwie usługi)",
-	"profiles":    "profiles nie są wspierane",
-	"cap_drop":    "cap_drop nie jest wspierany",
-	"read_only":   "read_only nie jest wspierane",
-	"ulimits":     "ulimits nie są wspierane",
-	"mem_limit":   "limity zasobów ustawia administrator dla konta",
-	"cpus":        "limity zasobów ustawia administrator dla konta",
+	"ports":       "port publishing is not available yet (remove this section; project services can reach each other by name)",
+	"build":       "building images is not supported (use a prebuilt image with image)",
+	"env_file":    "use the environment section instead",
+	"entrypoint":  "overriding entrypoint is not supported (use command instead)",
+	"healthcheck": "healthcheck is not supported yet",
+	"deploy":      "the deploy section is not supported (an administrator sets account limits)",
+	"networks":    "all project services share one network; remove the networks section",
+	"links":       "services can reach each other by name on the project network; remove links",
+	"tmpfs":       "tmpfs is not supported yet",
+	"secrets":     "secrets are not supported",
+	"configs":     "configs are not supported",
+	"extra_hosts": "extra_hosts is not supported",
+	"dns":         "dns is not supported",
+	"hostname":    "hostname is not supported (services are reachable by service name)",
+	"profiles":    "profiles are not supported",
+	"cap_drop":    "cap_drop is not supported",
+	"read_only":   "read_only is not supported",
+	"ulimits":     "ulimits are not supported",
+	"mem_limit":   "an administrator sets account resource limits",
+	"cpus":        "an administrator sets account resource limits",
 }
 
-// ignoredKeys: niegroźne pola pomijane z ostrzeżeniem.
+// ignoredKeys lists harmless fields that are ignored with a warning.
 var ignoredKeys = map[string]string{
-	"container_name": "nazwy kontenerów nadaje panel",
-	"expose":         "porty nie są publikowane",
-	"labels":         "etykiety nie są stosowane",
-	"platform":       "platforma jest dobierana automatycznie",
-	"pull_policy":    "obraz jest pobierany, gdy go brak",
+	"container_name": "container names are assigned by the panel",
+	"expose":         "ports are not published",
+	"labels":         "labels are not applied",
+	"platform":       "the platform is selected automatically",
+	"pull_policy":    "the image is pulled when it is missing",
 }
 
 type ComposeResult struct {
 	Containers []Container
-	Volumes    []string // pełne nazwy zadeklarowanych wolumenów podmana
+	Volumes    []string // Full names of declared Podman volumes.
 	Warnings   []string
 }
 
@@ -108,7 +106,7 @@ func (p *problems) add(f string, a ...any) {
 	if len(p.list) < maxProblems {
 		p.list = append(p.list, fmt.Sprintf(f, a...))
 	} else if len(p.list) == maxProblems {
-		p.list = append(p.list, "… (kolejne problemy pominięto)")
+		p.list = append(p.list, "… (additional problems omitted)")
 	}
 }
 
@@ -116,32 +114,32 @@ func (p *problems) err() error {
 	if len(p.list) == 0 {
 		return nil
 	}
-	return invalidf("compose: znaleziono %d problemów:\n- %s", len(p.list), strings.Join(p.list, "\n- "))
+	return invalidf("compose: found %d problem(s):\n- %s", len(p.list), strings.Join(p.list, "\n- "))
 }
 
 func volumeFullName(project, vol string) string { return "podhost-" + project + "-" + vol }
 
-// checkYAMLNode odrzuca konstrukcje, które pozwalają budować bomby (aliasy, kotwice, scalanie)
-// oraz niestandardowe tagi, i ogranicza rozmiar drzewa.
+// checkYAMLNode rejects YAML features that can create expansion bombs (aliases, anchors, merges)
+// and custom tags, and limits the size of the syntax tree.
 func checkYAMLNode(n *yaml.Node, depth int, count *int) error {
 	if *count++; *count > maxYAMLNodes {
-		return invalidf("plik YAML jest zbyt rozbudowany (max %d węzłów)", maxYAMLNodes)
+		return invalidf("YAML file is too complex (maximum %d nodes)", maxYAMLNodes)
 	}
 	if depth > maxYAMLDepth {
-		return invalidf("plik YAML jest zbyt zagnieżdżony (max %d poziomów)", maxYAMLDepth)
+		return invalidf("YAML file is nested too deeply (maximum %d levels)", maxYAMLDepth)
 	}
 	if n.Kind == yaml.AliasNode || n.Alias != nil {
-		return invalidf("aliasy YAML (*nazwa) nie są wspierane")
+		return invalidf("YAML aliases (*name) are not supported")
 	}
 	if n.Anchor != "" {
-		return invalidf("kotwice YAML (&nazwa) nie są wspierane")
+		return invalidf("YAML anchors (&name) are not supported")
 	}
 	switch n.Tag {
 	case "", "!!str", "!!int", "!!float", "!!bool", "!!null", "!!map", "!!seq", "!!timestamp":
 	case "!!merge":
-		return invalidf("klucze scalania YAML (<<) nie są wspierane")
+		return invalidf("YAML merge keys (<<) are not supported")
 	default:
-		return invalidf("niestandardowy tag YAML %q nie jest wspierany", n.Tag)
+		return invalidf("custom YAML tag %q is not supported", n.Tag)
 	}
 	for _, c := range n.Content {
 		if err := checkYAMLNode(c, depth+1, count); err != nil {
@@ -153,42 +151,42 @@ func checkYAMLNode(n *yaml.Node, depth int, count *int) error {
 
 func parseYAMLDocument(data []byte) (root map[string]any, err error) {
 	if len(data) == 0 || len(bytes.TrimSpace(data)) == 0 {
-		return nil, invalidf("plik compose jest pusty")
+		return nil, invalidf("Compose file is empty")
 	}
 	if len(data) > maxComposeBytes {
-		return nil, invalidf("plik compose jest za duży (max %d KiB)", maxComposeBytes>>10)
+		return nil, invalidf("Compose file is too large (maximum %d KiB)", maxComposeBytes>>10)
 	}
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return nil, invalidf("plik compose musi być tekstem UTF-8")
+		return nil, invalidf("Compose file must be UTF-8 text")
 	}
-	defer func() { // biblioteka YAML nie powinna panikować, ale dane są niezaufane
+	defer func() { // The YAML library should not panic, but the input is untrusted.
 		if r := recover(); r != nil {
-			root, err = nil, invalidf("niepoprawny YAML")
+			root, err = nil, invalidf("invalid YAML")
 		}
 	}()
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
-		return nil, invalidf("niepoprawny YAML: %v", err)
+		return nil, invalidf("invalid YAML: %v", err)
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, invalidf("wiele dokumentów YAML (---) nie jest wspieranych")
+		return nil, invalidf("multiple YAML documents (---) are not supported")
 	}
 	count := 0
 	if err := checkYAMLNode(&doc, 0, &count); err != nil {
 		return nil, err
 	}
 	if err := doc.Decode(&root); err != nil {
-		return nil, invalidf("niepoprawny YAML: %v", err)
+		return nil, invalidf("invalid YAML: %v", err)
 	}
 	if root == nil {
-		return nil, invalidf("plik compose jest pusty")
+		return nil, invalidf("Compose file is empty")
 	}
 	return root, nil
 }
 
-// scalarString zamienia skalar YAML (napis, liczba, bool) na napis.
+// scalarString converts a YAML scalar (string, number, or boolean) to a string.
 func scalarString(v any) (string, bool) {
 	switch x := v.(type) {
 	case string:
@@ -199,7 +197,7 @@ func scalarString(v any) (string, bool) {
 	return "", false
 }
 
-// expandDollar obsługuje zapis $$ (literalny $); interpolacja ${ZMIENNA} / $ZMIENNA nie jest wspierana.
+// expandDollar supports $$ as a literal dollar sign; ${VARIABLE} and $VARIABLE interpolation are unsupported.
 func expandDollar(s, where string, pr *problems) string {
 	if !strings.Contains(s, "$") {
 		return s
@@ -215,7 +213,7 @@ func expandDollar(s, where string, pr *problems) string {
 			b.WriteByte('$')
 			i++
 		case i+1 < len(s) && (s[i+1] == '{' || nameCharRe.Match([]byte{s[i+1]})):
-			pr.add("%s: interpolacja zmiennych ($ZMIENNA, ${ZMIENNA}) nie jest wspierana; wpisz wartość wprost albo użyj $$ dla znaku $", where)
+			pr.add("%s: variable interpolation ($VARIABLE, ${VARIABLE}) is not supported; provide a literal value or use $$ for a dollar sign", where)
 			return s
 		default:
 			b.WriteByte('$')
@@ -226,10 +224,10 @@ func expandDollar(s, where string, pr *problems) string {
 
 func asMap(v any) (map[string]any, bool) { m, ok := v.(map[string]any); return m, ok }
 
-// ParseCompose tłumaczy plik compose na kontenery projektu. Zbiera wszystkie problemy naraz.
+// ParseCompose converts a Compose file into project containers and collects all validation problems.
 func ParseCompose(project string, data []byte) (*ComposeResult, error) {
 	if !projectNameRe.MatchString(project) {
-		return nil, invalidf("nazwa projektu %q: dozwolone [a-z][a-z0-9-], 2-12 znaków", project)
+		return nil, invalidf("project name %q: must match [a-z][a-z0-9-] and be 2–12 characters long", project)
 	}
 	root, err := parseYAMLDocument(data)
 	if err != nil {
@@ -243,14 +241,14 @@ func ParseCompose(project string, data []byte) (*ComposeResult, error) {
 		switch {
 		case k == "services" || k == "volumes":
 		case k == "version":
-			warn("pole version jest przestarzałe i ignorowane")
+			warn("the version field is obsolete and ignored")
 		case k == "name":
-			warn("pole name jest ignorowane (nazwa projektu pochodzi z panelu)")
+			warn("the name field is ignored (the project name comes from the panel)")
 		case strings.HasPrefix(k, "x-"):
 		case k == "networks" || k == "secrets" || k == "configs":
-			pr.add("%s: sekcja najwyższego poziomu nie jest wspierana", k)
+			pr.add("%s: top-level section is not supported", k)
 		default:
-			pr.add("%s: nieznany klucz najwyższego poziomu", k)
+			pr.add("%s: unknown top-level key", k)
 		}
 	}
 
@@ -258,16 +256,16 @@ func ParseCompose(project string, data []byte) (*ComposeResult, error) {
 	if v := root["volumes"]; v != nil {
 		vm, ok := asMap(v)
 		if !ok {
-			pr.add("volumes: oczekiwano mapy nazwanych wolumenów")
+			pr.add("volumes: expected a map of named volumes")
 		}
 		for _, name := range sortedKeys(vm) {
 			if !volumeKeyRe.MatchString(name) {
-				pr.add("volumes.%s: niedozwolona nazwa wolumenu", name)
+				pr.add("volumes.%s: invalid volume name", name)
 				continue
 			}
 			if def, isNil := vm[name], vm[name] == nil; !isNil {
 				if dm, ok := asMap(def); !ok || len(dm) != 0 {
-					pr.add("volumes.%s: opcje wolumenu (driver, driver_opts, external, name...) są zablokowane, bo driver_opts pozwala zamontować katalogi hosta", name)
+					pr.add("volumes.%s: volume options (driver, driver_opts, external, name, etc.) are blocked because driver_opts can mount host directories", name)
 					continue
 				}
 			}
@@ -279,9 +277,9 @@ func ParseCompose(project string, data []byte) (*ComposeResult, error) {
 	svcs, ok := asMap(root["services"])
 	switch {
 	case !ok || len(svcs) == 0:
-		pr.add("services: wymagana jest niepusta mapa usług")
+		pr.add("services: a non-empty service map is required")
 	case len(svcs) > maxProjectServices:
-		pr.add("services: za dużo usług (%d, max %d)", len(svcs), maxProjectServices)
+		pr.add("services: too many services (%d; maximum %d)", len(svcs), maxProjectServices)
 	}
 
 	deps := map[string][]string{}
@@ -294,16 +292,16 @@ func ParseCompose(project string, data []byte) (*ComposeResult, error) {
 		}
 	}
 
-	// zależności: istnienie, brak pętli
+	// Check that dependencies exist and do not form cycles.
 	for _, sname := range sortedKeys(deps) {
 		for _, d := range deps[sname] {
 			if _, ok := svcs[d]; !ok {
-				pr.add("services.%s.depends_on: nieznana usługa %q", sname, d)
+				pr.add("services.%s.depends_on: unknown service %q", sname, d)
 			}
 		}
 	}
 	if cyc := findCycle(deps); cyc != "" {
-		pr.add("depends_on: cykl zależności (%s)", cyc)
+		pr.add("depends_on: dependency cycle (%s)", cyc)
 	}
 	for i := range res.Containers {
 		c := &res.Containers[i]
@@ -359,12 +357,12 @@ func parseService(project, sname string, raw any, declared map[string]bool, pr *
 	where := "services." + sname
 	var warns []string
 	if !serviceNameRe.MatchString(sname) {
-		pr.add("%s: nazwa usługi: dozwolone [a-z][a-z0-9-], 1-18 znaków", where)
+		pr.add("%s: service name must match [a-z][a-z0-9-] and be 1–18 characters long", where)
 		return nil, nil, nil
 	}
 	svc, ok := asMap(raw)
 	if !ok {
-		pr.add("%s: oczekiwano mapy opcji usługi", where)
+		pr.add("%s: expected a map of service options", where)
 		return nil, nil, nil
 	}
 	c := &Container{Name: project + "-" + sname, Project: project, Service: sname}
@@ -380,7 +378,7 @@ func parseService(project, sname string, raw any, declared map[string]bool, pr *
 		case k == "image":
 			s, ok := scalarString(v)
 			if !ok {
-				pr.add("%s: oczekiwano napisu", w)
+				pr.add("%s: expected a string", w)
 				break
 			}
 			img, err := normalizeImage(expandDollar(s, w, pr))
@@ -399,7 +397,7 @@ func parseService(project, sname string, raw any, declared map[string]bool, pr *
 		case k == "restart":
 			s, _ := scalarString(v)
 			if !restartRe.MatchString(s) {
-				pr.add("%s: dozwolone no, always, unless-stopped, on-failure", w)
+				pr.add("%s: allowed values are no, always, unless-stopped, on-failure", w)
 				break
 			}
 			switch {
@@ -420,14 +418,14 @@ func parseService(project, sname string, raw any, declared map[string]bool, pr *
 		case k == "user":
 			s, _ := scalarString(v)
 			if !composeUserRe.MatchString(s) {
-				pr.add("%s: oczekiwano uid[:gid] lub nazwa[:grupa]", w)
+				pr.add("%s: expected uid[:gid] or name[:group]", w)
 				break
 			}
 			c.User = s
 		case k == "tty" || k == "stdin_open":
 			b, ok := v.(bool)
 			if !ok {
-				pr.add("%s: oczekiwano true lub false", w)
+				pr.add("%s: expected true or false", w)
 			}
 			if b {
 				c.Interactive = true
@@ -435,18 +433,18 @@ func parseService(project, sname string, raw any, declared map[string]bool, pr *
 		case strings.HasPrefix(k, "x-"):
 		default:
 			if why, ok := securityKeys[k]; ok {
-				pr.add("%s: zablokowane ze względów bezpieczeństwa (%s)", w, why)
+				pr.add("%s: blocked for security reasons (%s)", w, why)
 			} else if why, ok := unsupportedKeys[k]; ok {
 				pr.add("%s: %s", w, why)
 			} else if why, ok := ignoredKeys[k]; ok {
-				warns = append(warns, fmt.Sprintf("%s: pominięto (%s)", w, why))
+				warns = append(warns, fmt.Sprintf("%s: ignored (%s)", w, why))
 			} else {
-				pr.add("%s: nieznany lub nieobsługiwany klucz", w)
+				pr.add("%s: unknown or unsupported key", w)
 			}
 		}
 	}
 	if c.Image == "" && svc["image"] == nil {
-		pr.add("%s: brak pola image", where)
+		pr.add("%s: missing image field", where)
 	}
 	return c, depends, warns
 }
@@ -464,13 +462,13 @@ func parseComposeCommand(v any, w string, pr *problems) []string {
 		for i, e := range x {
 			s, ok := scalarString(e)
 			if !ok {
-				pr.add("%s[%d]: oczekiwano napisu", w, i)
+				pr.add("%s[%d]: expected a string", w, i)
 				return nil
 			}
 			args = append(args, expandDollar(s, fmt.Sprintf("%s[%d]", w, i), pr))
 		}
 	default:
-		pr.add("%s: oczekiwano napisu lub listy", w)
+		pr.add("%s: expected a string or list", w)
 		return nil
 	}
 	if err := validateCommand(args); err != nil {
@@ -483,12 +481,12 @@ func parseComposeEnv(v any, w string, pr *problems) map[string]string {
 	env := map[string]string{}
 	set := func(k string, val any, hasVal bool) {
 		if !hasVal || val == nil {
-			pr.add("%s.%s: zmienna bez wartości (dziedziczenie z hosta) nie jest wspierana", w, k)
+			pr.add("%s.%s: variables without values (inheriting from the host) are not supported", w, k)
 			return
 		}
 		s, ok := scalarString(val)
 		if !ok {
-			pr.add("%s.%s: oczekiwano napisu, liczby lub true/false", w, k)
+			pr.add("%s.%s: expected a string, number, or boolean", w, k)
 			return
 		}
 		env[k] = expandDollar(s, w+"."+k, pr)
@@ -502,14 +500,14 @@ func parseComposeEnv(v any, w string, pr *problems) map[string]string {
 		for i, e := range x {
 			s, ok := e.(string)
 			if !ok {
-				pr.add("%s[%d]: oczekiwano NAZWA=wartość", w, i)
+				pr.add("%s[%d]: expected NAME=value", w, i)
 				continue
 			}
 			k, val, has := strings.Cut(s, "=")
 			set(k, val, has)
 		}
 	default:
-		pr.add("%s: oczekiwano mapy lub listy NAZWA=wartość", w)
+		pr.add("%s: expected a map or list of NAME=value entries", w)
 		return nil
 	}
 	if err := validateEnv(env); err != nil {
@@ -524,7 +522,7 @@ func parseComposeEnv(v any, w string, pr *problems) map[string]string {
 func parseComposeMounts(project string, v any, w string, declared map[string]bool, pr *problems) []Mount {
 	list, ok := v.([]any)
 	if !ok {
-		pr.add("%s: oczekiwano listy", w)
+		pr.add("%s: expected a list", w)
 		return nil
 	}
 	var out []Mount
@@ -533,38 +531,38 @@ func parseComposeMounts(project string, v any, w string, declared map[string]boo
 		wi := fmt.Sprintf("%s[%d]", w, i)
 		spec, ok := e.(string)
 		if !ok {
-			pr.add("%s: składnia rozszerzona (type/source/target) nie jest wspierana; użyj zapisu ŹRÓDŁO:CEL[:ro]", wi)
+			pr.add("%s: long syntax (type/source/target) is not supported; use SOURCE:TARGET[:ro]", wi)
 			continue
 		}
 		spec = expandDollar(spec, wi, pr)
 		parts := strings.Split(spec, ":")
 		if len(parts) < 2 || len(parts) > 3 {
-			pr.add("%s: %q: oczekiwano ŹRÓDŁO:CEL[:opcje] (wolumeny anonimowe nie są wspierane)", wi, spec)
+			pr.add("%s: %q: expected SOURCE:TARGET[:options] (anonymous volumes are not supported)", wi, spec)
 			continue
 		}
 		src, target := parts[0], parts[1]
 		m := Mount{Target: target}
 		switch {
 		case src == "":
-			pr.add("%s: puste źródło", wi)
+			pr.add("%s: source cannot be empty", wi)
 			continue
 		case strings.HasPrefix(src, "/") || strings.HasPrefix(src, "~"):
-			pr.add("%s: ścieżka hosta %q jest zablokowana ze względów bezpieczeństwa; bind mount możliwy tylko z katalogu projektu (np. ./dane:%s)", wi, src, target)
+			pr.add("%s: host path %q is blocked for security reasons; bind mounts are allowed only from the project directory (e.g. ./data:%s)", wi, src, target)
 			continue
 		case src == "." || src == ".." || strings.HasPrefix(src, "./") || strings.HasPrefix(src, "../"):
 			clean := path.Clean(src)
 			if clean == ".." || strings.HasPrefix(clean, "../") {
-				pr.add("%s: %q wychodzi poza katalog projektu", wi, src)
+				pr.add("%s: %q resolves outside the project directory", wi, src)
 				continue
 			}
 			if !bindSrcRe.MatchString(clean) {
-				pr.add("%s: ścieżka %q: dozwolone litery, cyfry i znaki . _ - /", wi, src)
+				pr.add("%s: path %q: only letters, digits, and . _ - / are allowed", wi, src)
 				continue
 			}
 			m.Kind, m.Source = "bind", clean
 		default:
 			if !declared[src] {
-				pr.add("%s: wolumen %q nie jest zadeklarowany w sekcji volumes (ścieżki względne zapisuj jako ./katalog)", wi, src)
+				pr.add("%s: volume %q is not declared in the volumes section (write relative paths as ./directory)", wi, src)
 				continue
 			}
 			m.Kind, m.Source = "volume", volumeFullName(project, src)
@@ -574,7 +572,7 @@ func parseComposeMounts(project string, v any, w string, declared map[string]boo
 			continue
 		}
 		if targets[target] {
-			pr.add("%s: cel %s jest zamontowany więcej niż raz", wi, target)
+			pr.add("%s: target %s is mounted more than once", wi, target)
 			continue
 		}
 		targets[target] = true
@@ -600,11 +598,11 @@ func parseMountOptions(s string) (string, error) {
 		case "rw":
 		case "z", "Z":
 			if relabel != "" && relabel != o {
-				return "", invalidf("opcje z i Z wykluczają się")
+				return "", invalidf("volume options z and Z are mutually exclusive")
 			}
 			relabel = o
 		default:
-			return "", invalidf("opcja wolumenu %q nie jest wspierana (dozwolone: ro, rw, z, Z)", o)
+			return "", invalidf("volume option %q is not supported (allowed: ro, rw, z, Z)", o)
 		}
 	}
 	var parts []string
@@ -623,7 +621,7 @@ func parseDependsOn(v any, w string, pr *problems) []string {
 		for i, e := range x {
 			s, ok := e.(string)
 			if !ok {
-				pr.add("%s[%d]: oczekiwano nazwy usługi", w, i)
+				pr.add("%s[%d]: expected a service name", w, i)
 				continue
 			}
 			out = append(out, s)
@@ -635,15 +633,15 @@ func parseDependsOn(v any, w string, pr *problems) []string {
 					if ck == "condition" && cv == "service_started" {
 						continue
 					}
-					pr.add("%s.%s: tylko condition: service_started jest wspierane", w, name)
+					pr.add("%s.%s: only condition: service_started is supported", w, name)
 				}
 			} else if x[name] != nil {
-				pr.add("%s.%s: oczekiwano mapy z condition", w, name)
+				pr.add("%s.%s: expected a map with condition", w, name)
 			}
 			out = append(out, name)
 		}
 	default:
-		pr.add("%s: oczekiwano listy lub mapy", w)
+		pr.add("%s: expected a list or map", w)
 	}
 	return out
 }

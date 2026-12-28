@@ -4,5 +4,5 @@ Upstream-Name: podhost
 Files: *
 Copyright: Podhost Maintainers
 License: Proprietary
- TODO: wstaw właściwą licencję (np. GPL-3+, MIT) i zaktualizuj pole license
+ TODO: add the correct license (e.g. GPL-3+ or MIT) and update the license field
  w packaging/nfpm.yaml.

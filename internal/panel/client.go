@@ -1,5 +1,5 @@
-// Package panel to nieuprzywilejowana warstwa WWW: sesje, formularze, widoki.
-// Wszystkie operacje na systemie wykonuje podhost-agent; panel jest tylko jego klientem.
+// Package panel implements the unprivileged web layer: sessions, forms, and views.
+// podhost-agent performs all system operations; the panel is only its client.
 package panel
 
 import (
@@ -19,7 +19,7 @@ import (
 	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
-// Agent to API agenta używane przez panel (interfejs ułatwia testy).
+// Agent is the agent API used by the panel (the interface also supports testing).
 type Agent interface {
 	Healthy(ctx context.Context) error
 	Authenticate(ctx context.Context, username, password string) (*agent.Identity, error)
@@ -43,11 +43,11 @@ type Agent interface {
 	UpdateProject(ctx context.Context, account, name string, req agent.UpdateProjectRequest) (*agent.ProjectInfo, error)
 	ProjectAction(ctx context.Context, account, name, action string) error
 	DeleteProject(ctx context.Context, account, name string, purgeData bool) error
-	// DialShell otwiera WebSocket do terminala kontenera (po gnieździe agenta).
+	// DialShell opens a WebSocket to a container terminal through the agent socket.
 	DialShell(ctx context.Context, account, name string, cols, rows int) (*websocket.Conn, error)
 }
 
-// APIError to odpowiedź błędu z agenta.
+// APIError represents an error response from the agent.
 type APIError struct {
 	Status  int
 	Message string
@@ -55,9 +55,9 @@ type APIError struct {
 
 func (e *APIError) Error() string { return fmt.Sprintf("agent: %d %s", e.Status, e.Message) }
 
-// Client rozmawia z agentem po gnieździe unixowym.
+// Client communicates with the agent over a Unix socket.
 type Client struct {
-	hc *http.Client // zwykłe żądania, z limitem czasu
+	hc *http.Client // Regular requests with a timeout.
 	ws *http.Client // handshake WebSocket: ten sam transport, bez limitu czasu
 }
 
@@ -222,8 +222,8 @@ func (c *Client) ContainerLogs(ctx context.Context, account, name string, lines 
 	return &out, nil
 }
 
-// DialShell łączy się z terminalem kontenera. Błąd handshake z agenta (np. 409 "kontener
-// nie działa") wraca jako *APIError, żeby panel mógł go pokazać użytkownikowi.
+// DialShell connects to a container terminal. Agent handshake errors (for example, 409
+// "container is not running") are returned as *APIError so the panel can display them.
 func (c *Client) DialShell(ctx context.Context, account, name string, cols, rows int) (*websocket.Conn, error) {
 	u := "ws://agent" + containerPath(account, name) + "/shell?cols=" + strconv.Itoa(cols) + "&rows=" + strconv.Itoa(rows)
 	conn, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPClient: c.ws})

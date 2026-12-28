@@ -7,17 +7,17 @@ import (
 	"unicode/utf8"
 )
 
-// Komenda kontenera to lista argumentów (jak `args` w Kubernetesie): bez powłoki
-// i bez niejednoznaczności cytowania. Interfejs może podać napis, który SplitCommand
-// rozbija według zwykłych reguł powłoki (apostrofy, cudzysłowy, backslash).
+// A container command is an argument list (like `args` in Kubernetes): it is not
+// interpreted by a shell, avoiding ambiguous quoting. The UI may provide a string,
+// which SplitCommand parses using common shell quoting rules (quotes and backslashes).
 
 const (
 	maxCommandArgs = 64
 	maxCommandArg  = 4096
 )
 
-// SplitCommand rozbija napis na argumenty: spacje rozdzielają, '...' jest dosłowne,
-// "..." dopuszcza \" \\ \$ \`, a poza cudzysłowami \x oznacza znak x.
+// SplitCommand splits a command string into arguments: spaces separate arguments,
+// single quotes are literal, double quotes allow \" \\ \$ \`, and outside quotes \x means x.
 func SplitCommand(s string) ([]string, error) {
 	var args []string
 	var cur strings.Builder
@@ -33,7 +33,7 @@ func SplitCommand(s string) ([]string, error) {
 				j++
 			}
 			if j >= len(r) {
-				return nil, invalidf("komenda: niedomknięty apostrof")
+				return nil, invalidf("command: unmatched single quote")
 			}
 			i = j
 		case c == '"':
@@ -47,12 +47,12 @@ func SplitCommand(s string) ([]string, error) {
 				j++
 			}
 			if j >= len(r) {
-				return nil, invalidf("komenda: niedomknięty cudzysłów")
+				return nil, invalidf("command: unmatched double quote")
 			}
 			i = j
 		case c == '\\':
 			if i+1 >= len(r) {
-				return nil, invalidf("komenda: backslash na końcu")
+				return nil, invalidf("command: trailing backslash")
 			}
 			i++
 			cur.WriteRune(r[i])
@@ -76,33 +76,33 @@ func SplitCommand(s string) ([]string, error) {
 
 func validateCommand(args []string) error {
 	if len(args) > maxCommandArgs {
-		return invalidf("komenda: za dużo argumentów (max %d)", maxCommandArgs)
+		return invalidf("command: too many arguments (maximum %d)", maxCommandArgs)
 	}
 	for i, a := range args {
 		switch {
 		case a == "":
-			return invalidf("komenda: argument %d jest pusty", i+1)
+			return invalidf("command: argument %d is empty", i+1)
 		case a == ";":
-			// systemd traktuje samotny ';' jako separator poleceń; użyj sh -c '...'
-			return invalidf("komenda: samotny argument ';' nie jest wspierany (użyj sh -c '...')")
+			// systemd treats a standalone ';' as a command separator; use sh -c '...'.
+			return invalidf("command: a standalone ';' argument is not supported (use sh -c '...')")
 		case len(a) > maxCommandArg:
-			return invalidf("komenda: argument %d jest za długi (max %d)", i+1, maxCommandArg)
+			return invalidf("command: argument %d is too long (maximum %d)", i+1, maxCommandArg)
 		case !utf8.ValidString(a):
-			return invalidf("komenda: argument %d nie jest poprawnym UTF-8", i+1)
+			return invalidf("command: argument %d is not valid UTF-8", i+1)
 		}
 		for _, c := range a {
 			if c < 0x20 || c == 0x7f {
-				return invalidf("komenda: argument %d zawiera znak sterujący (nowa linia, tabulator itp.)", i+1)
+				return invalidf("command: argument %d contains a control character (newline, tab, etc.)", i+1)
 			}
 		}
 	}
 	return nil
 }
 
-// quoteExec koduje argument dla wartości Exec= w pliku Quadlet: cudzysłowy, escape'owane
-// \ i ", a także $$ i %% (systemd rozwija $VAR i %specyfikatory także w ExecStart).
-// Pętla zakodowanie -> Quadlet -> parser ExecStart systemd jest sprawdzona na prawdziwym
-// generatorze (patrz TestQuadletRoundTrip).
+// quoteExec encodes an argument for an Exec= value in a Quadlet file: quotes,
+// backslashes, and double quotes are escaped, as are $$ and %% (systemd expands
+// $VAR and %specifiers in ExecStart). The encoding -> Quadlet -> systemd ExecStart
+// parser round trip is tested against the real generator (see TestQuadletRoundTrip).
 func quoteExec(a string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `$$`, `%`, `%%`)
 	return `"` + r.Replace(a) + `"`
@@ -116,25 +116,25 @@ func execLine(args []string) string {
 	return strings.Join(q, " ")
 }
 
-// ---------- zmienne środowiskowe ----------
+// ---------- environment variables ----------
 
 const (
 	maxEnvVars  = 50
 	maxEnvValue = 4096
 )
 
-// validateEnv: wartości trafiają do pliku --env-file (nie do pliku unitu), więc dozwolony jest
-// dowolny tekst bez znaków końca linii i NUL. Plik ma tryb 0600.
+// validateEnv allows arbitrary values without line breaks or NUL because they are
+// written to a mode-0600 --env-file rather than the unit file.
 func validateEnv(env map[string]string) error {
 	if len(env) > maxEnvVars {
-		return invalidf("za dużo zmiennych środowiskowych (max %d)", maxEnvVars)
+		return invalidf("too many environment variables (maximum %d)", maxEnvVars)
 	}
 	for k, v := range env {
 		if !envKeyRe.MatchString(k) {
-			return invalidf("nazwa zmiennej %q: dozwolone [A-Za-z_][A-Za-z0-9_]*", k)
+			return invalidf("environment variable name %q: must match [A-Za-z_][A-Za-z0-9_]*", k)
 		}
 		if len(v) > maxEnvValue || !utf8.ValidString(v) || strings.ContainsAny(v, "\x00\r\n") {
-			return invalidf("wartość zmiennej %s: tekst UTF-8 bez nowych linii, do %d bajtów", k, maxEnvValue)
+			return invalidf("environment variable %s: expected UTF-8 text without newlines, up to %d bytes", k, maxEnvValue)
 		}
 	}
 	return nil

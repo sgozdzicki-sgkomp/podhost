@@ -4,8 +4,8 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.
 ARCHES  ?= amd64 arm64
 FORMATS ?= deb rpm
 
-# Kontener działa jako Twój UID/GID, więc pliki w dist/ nie są własnością roota.
-# Cache Go leży w .cache/ (w repo, ignorowany przez git).
+# The container runs with your UID/GID so files in dist/ are not owned by root.
+# The Go cache lives in .cache/ (ignored by git).
 RUN = $(DOCKER) run --rm \
 	--user $(shell id -u):$(shell id -g) \
 	-e HOME=/tmp \
@@ -28,17 +28,17 @@ deb:                ## tylko deb
 rpm:                ## tylko rpm
 	$(MAKE) packages FORMATS=rpm
 
-gotest: builder     ## testy jednostkowe Go w kontenerze
+gotest: builder     ## Go unit tests in a container
 	@mkdir -p .cache
 	$(RUN) sh -c 'go vet ./... && go test -count=1 ./...'
 
-lint: builder       ## lintian + listing zawartości
+lint: builder       ## lintian and package contents
 	$(RUN) bash scripts/lint-packages.sh
 
-test:               ## instalacja/usunięcie w czystych kontenerach Debian/Ubuntu/Rocky/Alma
+test:               ## install/remove in clean Debian/Ubuntu/Rocky/Alma containers
 	DOCKER=$(DOCKER) bash scripts/test-install.sh
 
-shell: builder      ## powłoka w kontenerze buildera
+shell: builder      ## shell in the builder container
 	$(DOCKER) run --rm -it --user $(shell id -u):$(shell id -g) -e HOME=/tmp \
 		-v "$(CURDIR)":/src -w /src $(IMAGE) bash
 

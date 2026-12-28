@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	SourceLocal    = "local"    // konto utworzone przez agenta (useradd)
-	SourceExternal = "external" // konto istniejące w NSS (np. LDAP/sssd), przejęte przez agenta
+	SourceLocal    = "local"    // account created by the agent (useradd)
+	SourceExternal = "external" // Existing NSS account (for example, LDAP/sssd) adopted by the agent.
 )
 
-// Account to rekord konta zarządzanego przez agenta.
+// Account is a record for an account managed by the agent.
 type Account struct {
 	Name       string    `json:"name"`
 	UID        int       `json:"uid"`
@@ -28,8 +28,8 @@ type Account struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// store trzyma rejestr kont w StateDir (root-only). Agent zarządza WYŁĄCZNIE
-// kontami, które mają tu rekord – to zabezpieczenie przed ruszeniem kont systemowych.
+// store holds the account registry in StateDir (root-only). The agent manages
+// only accounts with a record here, protecting system accounts from modification.
 type store struct{ dir string }
 
 func (s store) path(name string) (string, error) {

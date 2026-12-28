@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -68,13 +69,16 @@ func TestServerInternalErrorHidesDetails(t *testing.T) {
 
 func TestAuthorizeDeniesWithoutPeer(t *testing.T) {
 	m, _ := newTestManager(t)
-	h := NewServer(m, 0).Handler() // w httptest nie ma SO_PEERCRED => odmowa
+	h := NewServer(m, 0).Handler() // httptest has no SO_PEERCRED, so access is denied.
 	if rec := do(t, h, "GET", "/v1/accounts", ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("got %d", rec.Code)
 	}
 }
 
 func TestAuthorizePeer(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("peer credentials are only supported on Linux")
+	}
 	m, _ := newTestManager(t)
 	s := NewServer(m, 0, 995)
 	allowed := func(uid uint32) int {
@@ -85,10 +89,10 @@ func TestAuthorizePeer(t *testing.T) {
 		return rec.Code
 	}
 	if allowed(0) != 200 || allowed(995) != 200 {
-		t.Error("root i panel powinni mieć dostęp")
+		t.Error("root and panel should have access")
 	}
 	if allowed(1000) != 403 {
-		t.Error("obcy UID powinien dostać 403")
+		t.Error("foreign UID should receive 403")
 	}
 }
 
@@ -107,10 +111,10 @@ func TestServerAuthAndPassword(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	if do(t, h, "POST", "/v1/auth", `{"username":"moon"}`).Code != 401 {
-		t.Error("brak hasła = 401")
+		t.Error("missing password should return 401")
 	}
 	if do(t, h, "POST", "/v1/auth", `{"username":"moon","password":"x","extra":1}`).Code != 400 {
-		t.Error("nieznane pole = 400")
+		t.Error("unknown field should return 400")
 	}
 
 	do(t, h, "POST", "/v1/accounts", `{"name":"alice"}`)
@@ -118,20 +122,20 @@ func TestServerAuthAndPassword(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	if fr.passwords["alice"] != "Nowe-Haslo-456!" {
-		t.Error("hasło nie ustawione")
+		t.Error("password was not set")
 	}
 	if do(t, h, "PUT", "/v1/accounts/alice/password", `{"password":"x"}`).Code != 400 {
-		t.Error("krótkie hasło = 400")
+		t.Error("short password should return 400")
 	}
 	if do(t, h, "PUT", "/v1/accounts/nikt1/password", `{"password":"Nowe-Haslo-456!"}`).Code != 404 {
-		t.Error("brak konta = 404")
+		t.Error("missing account should return 404")
 	}
 
-	// 6 złych prób => 429
+	// Six failed attempts should return 429.
 	for i := 0; i < 6; i++ {
 		rec = do(t, h, "POST", "/v1/auth", `{"username":"moon","password":"zle"}`)
 	}
 	if rec.Code != 429 {
-		t.Errorf("oczekiwano 429, jest %d", rec.Code)
+		t.Errorf("expected 429, got %d", rec.Code)
 	}
 }

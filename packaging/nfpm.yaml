@@ -1,6 +1,6 @@
-# Jeden opis dla deb i rpm. Zmienne GOARCH i VERSION podaje
-# scripts/build-packages.sh, a binaria bieżącej architektury są kopiowane do
-# dist/stage/ (nfpm nie rozwija zmiennych w ścieżkach src).
+# One manifest for deb and rpm. GOARCH and VERSION are set by
+# scripts/build-packages.sh, and binaries for the current architecture are copied to
+# dist/stage/ (nfpm does not expand variables in src paths).
 name: podhost
 arch: ${GOARCH}
 platform: linux
@@ -14,9 +14,9 @@ vendor: Podhost
 homepage: https://example.invalid/podhost
 license: Proprietary
 description: |
-  Panel hostingowy oparty na rootless Podman.
-  Każde konto klienta jest osobnym użytkownikiem systemowym lub LDAP,
-  a jego strony działają w kontenerach Podmana generowanych jako Quadlet.
+  A hosting panel built on rootless Podman.
+  Each customer account is a separate system or LDAP user,
+  and their sites run in Podman containers generated as Quadlet units.
 
 depends:
   - systemd
@@ -70,7 +70,7 @@ contents:
   - src: packaging/copyright
     dst: /usr/share/doc/podhost/copyright
     file_info: { mode: 0644 }
-  # licencje dołączonych komponentów (kod jest wkompilowany w binaria)
+  # Licenses for bundled components (their code is compiled into the binaries).
   - src: internal/yamlv3/LICENSE
     dst: /usr/share/doc/podhost/licenses/yaml.v3/LICENSE
     file_info: { mode: 0644 }

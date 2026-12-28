@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Uruchamiany WEWNĄTRZ kontenera buildera (patrz Makefile).
-# Zmienne: VERSION, ARCHES (domyślnie "amd64 arm64"), FORMATS (domyślnie "deb rpm").
+# Run inside the builder container (see Makefile).
+# Variables: VERSION, ARCHES (default "amd64 arm64"), FORMATS (default "deb rpm").
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -8,7 +8,7 @@ ARCHES=${ARCHES:-"amd64 arm64"}
 FORMATS=${FORMATS:-"deb rpm"}
 RAW_VERSION=${VERSION:-0.0.0-dev}
 
-# git describe -> wersja akceptowana przez dpkg i rpm (bez myślników).
+# git describe -> a version accepted by dpkg and rpm (without hyphens).
 VERSION=$(printf '%s' "$RAW_VERSION" \
   | sed -E 's/^v//; s/-([0-9]+)-g([0-9a-f]+)/+\1.g\2/; s/-dirty$/.dirty/; s/-/./g')
 case "$VERSION" in
@@ -35,7 +35,7 @@ for arch in $ARCHES; do
       -o "dist/bin/$arch/$cmd" "./cmd/$cmd"
   done
 
-  # nfpm czyta binaria ze stałej ścieżki dist/stage/
+  # nfpm reads binaries from the fixed dist/stage/ path.
   rm -rf dist/stage && mkdir -p dist/stage
   cp "dist/bin/$arch/"* dist/stage/
 

@@ -28,13 +28,13 @@ func customerEnv(t *testing.T) (*env, *http.Cookie, string) {
 }
 
 func TestParseEnv(t *testing.T) {
-	env, err := parseEnv("A=1\n  B = two \n\n# komentarz\nC=a=b\r\nD=\n")
+	env, err := parseEnv("A=1\n  B = two \n\n# comment\nC=a=b\r\nD=\n")
 	if err != nil || len(env) != 4 || env["A"] != "1" || env["B"] != "two" || env["C"] != "a=b" || env["D"] != "" {
 		t.Fatalf("%v %v", env, err)
 	}
-	for _, bad := range []string{"bez-znaku-rownosci", "=wartosc", "  =x"} {
+	for _, bad := range []string{"missing-equals", "=value", "  =x"} {
 		if _, err := parseEnv(bad); err == nil {
-			t.Errorf("%q: oczekiwano błędu", bad)
+			t.Errorf("%q: expected an error", bad)
 		}
 	}
 }
@@ -42,11 +42,11 @@ func TestParseEnv(t *testing.T) {
 func TestContainersListIsPerAccount(t *testing.T) {
 	e, c, _ := customerEnv(t)
 	body := e.do("GET", "/containers", c, nil).Body.String()
-	if !strings.Contains(body, "web") || !strings.Contains(body, "db") || !strings.Contains(body, "działa") {
-		t.Errorf("lista:\n%s", body)
+	if !strings.Contains(body, "web") || !strings.Contains(body, "db") || !strings.Contains(body, "running") {
+		t.Errorf("container list:\n%s", body)
 	}
 	if strings.Contains(body, "secret") {
-		t.Error("klient widzi kontener innego konta")
+		t.Error("customer can see another account's container")
 	}
 	if !e.a.called("list-containers alice") || e.a.called("list-containers bob") {
 		t.Errorf("%v", e.a.calls)
@@ -59,18 +59,18 @@ func TestContainerPagesRequireCustomerRole(t *testing.T) {
 	tok := e.csrf(admin)
 	for _, p := range []string{"/containers", "/containers/web", "/containers/web/shell", "/containers/web/shell/ws"} {
 		if rec := e.do("GET", p, admin, nil); rec.Code != 403 {
-			t.Errorf("GET %s jako admin: %d", p, rec.Code)
+			t.Errorf("GET %s as admin: %d", p, rec.Code)
 		}
 	}
 	for _, p := range []string{"/containers", "/containers/web/start", "/containers/web/delete"} {
 		if rec := e.do("POST", p, admin, url.Values{"csrf": {tok}, "name": {"x"}}); rec.Code != 403 {
-			t.Errorf("POST %s jako admin: %d", p, rec.Code)
+			t.Errorf("POST %s as admin: %d", p, rec.Code)
 		}
 	}
-	// bez sesji: przekierowanie do logowania
+	// Without a session, redirect to sign-in.
 	for _, p := range []string{"/containers", "/containers/web/shell", "/containers/web/shell/ws"} {
 		if rec := e.do("GET", p, nil, nil); rec.Code != 303 || rec.Header().Get("Location") != "/login" {
-			t.Errorf("GET %s bez sesji: %d", p, rec.Code)
+			t.Errorf("GET %s without a session: %d", p, rec.Code)
 		}
 	}
 }
@@ -87,8 +87,8 @@ func TestContainerCreateFlow(t *testing.T) {
 	if !e.a.called(`create-container alice api image=nginx:alpine start=true env=map[MODE:prod PORT:80] path=/srv/data cmd=[] interactive=false`) {
 		t.Errorf("%v", e.a.calls)
 	}
-	if !strings.Contains(e.do("GET", "/containers/api", c, nil).Body.String(), "Utworzono kontener api") {
-		t.Error("brak komunikatu o utworzeniu")
+	if !strings.Contains(e.do("GET", "/containers/api", c, nil).Body.String(), "Created container api") {
+		t.Error("missing creation message")
 	}
 }
 
@@ -99,9 +99,9 @@ func TestContainerCreateErrorsKeepFormValues(t *testing.T) {
 		want int
 		msg  string
 	}{
-		{url.Values{"name": {"dup"}, "image": {"nginx"}, "env": {"A=1"}}, 409, "kontener już istnieje"},
-		{url.Values{"name": {"ok1"}, "image": {"bad-image"}, "env": {"A=1"}}, 400, "niepoprawna nazwa obrazu"},
-		{url.Values{"name": {"ok2"}, "image": {"nginx"}, "env": {"bez-rownosci"}}, 400, "oczekiwano NAZWA=wartość"},
+		{url.Values{"name": {"dup"}, "image": {"nginx"}, "env": {"A=1"}}, 409, "already exists"},
+		{url.Values{"name": {"ok1"}, "image": {"bad-image"}, "env": {"A=1"}}, 400, "invalid request: image name invalid"},
+		{url.Values{"name": {"ok2"}, "image": {"nginx"}, "env": {"missing-equals"}}, 400, "expected NAME=value"},
 	}
 	for _, tc := range cases {
 		tc.form.Set("csrf", tok)
@@ -110,13 +110,13 @@ func TestContainerCreateErrorsKeepFormValues(t *testing.T) {
 		if rec.Code != tc.want || !strings.Contains(body, tc.msg) {
 			t.Errorf("%v: %d\n%s", tc.form, rec.Code, body)
 		}
-		// formularz zachowuje wpisane wartości
+		// The form preserves submitted values.
 		if !strings.Contains(body, `value="`+tc.form.Get("name")+`"`) {
-			t.Errorf("formularz nie zachował nazwy %q", tc.form.Get("name"))
+			t.Errorf("form did not preserve name %q", tc.form.Get("name"))
 		}
 	}
 	if e.a.called("create-container alice ok2") {
-		t.Error("błędne zmienne nie mogą dojść do agenta")
+		t.Error("invalid environment variables must not reach the agent")
 	}
 }
 
@@ -124,25 +124,25 @@ func TestContainerPageAndActions(t *testing.T) {
 	e, c, tok := customerEnv(t)
 	e.a.logs = agent.ContainerLogs{Container: "hello <b>from</b> container", Service: "Started podhost-web"}
 	page := e.do("GET", "/containers/web", c, nil).Body.String()
-	if !strings.Contains(page, "Otwórz terminal") || !strings.Contains(page, "<code>MODE</code>") ||
+	if !strings.Contains(page, "Open terminal") || !strings.Contains(page, "<code>MODE</code>") ||
 		!strings.Contains(page, "Started podhost-web") {
-		t.Errorf("strona kontenera:\n%s", page)
+		t.Errorf("container page:\n%s", page)
 	}
 	if strings.Contains(page, "MODE=prod") || strings.Contains(page, ">prod<") {
-		t.Error("wartości zmiennych środowiskowych nie powinny być wyświetlane")
+		t.Error("environment variable values must not be displayed")
 	}
 	if !strings.Contains(page, "hello &lt;b&gt;from&lt;/b&gt; container") || strings.Contains(page, "<b>from</b>") {
-		t.Error("logi muszą być escapowane")
+		t.Error("logs must be escaped")
 	}
-	if strings.Contains(e.do("GET", "/containers/db", c, nil).Body.String(), "Otwórz terminal") {
-		t.Error("terminal tylko dla działającego kontenera")
+	if strings.Contains(e.do("GET", "/containers/db", c, nil).Body.String(), "Open terminal") {
+		t.Error("terminal should only be available for a running container")
 	}
-	// cudzy i nieistniejący kontener: komunikat z agenta, bez wycieku
+	// Another customer's or nonexistent container: agent message without leaking data.
 	if rec := e.do("GET", "/containers/secret", c, nil); rec.Code != 303 || rec.Header().Get("Location") != "/containers" {
-		t.Errorf("cudzy kontener: %d", rec.Code)
+		t.Errorf("another customer's container: %d", rec.Code)
 	}
 
-	// akcje: konto zawsze z sesji, nawet gdy żądanie podaje inne
+	// Actions always use the account from the session, even if the request specifies another.
 	for _, a := range []string{"start", "stop", "restart"} {
 		e.do("POST", "/containers/web/"+a, c, url.Values{"csrf": {tok}, "account": {"bob"}, "name": {"secret"}})
 		if !e.a.called("container-" + a + " alice web") {
@@ -150,20 +150,20 @@ func TestContainerPageAndActions(t *testing.T) {
 		}
 	}
 	if e.a.called("container-start bob") {
-		t.Error("konto z formularza nie może być użyte")
+		t.Error("account from the form must not be used")
 	}
-	// bez CSRF nic się nie dzieje
+	// A request without CSRF must do nothing.
 	e.a.calls = nil
 	if rec := e.do("POST", "/containers/web/stop", c, url.Values{}); rec.Code != 403 || e.a.called("container-stop") {
-		t.Errorf("bez csrf: %d %v", rec.Code, e.a.calls)
+		t.Errorf("without CSRF: %d %v", rec.Code, e.a.calls)
 	}
 }
 
 func TestContainerDeleteRequiresConfirmation(t *testing.T) {
 	e, c, tok := customerEnv(t)
-	e.do("POST", "/containers/web/delete", c, url.Values{"csrf": {tok}, "confirm_name": {"nie-to"}})
+	e.do("POST", "/containers/web/delete", c, url.Values{"csrf": {tok}, "confirm_name": {"not-this"}})
 	if e.a.called("container-delete") {
-		t.Fatal("usunięto bez potwierdzenia")
+		t.Fatal("container was deleted without confirmation")
 	}
 	rec := e.do("POST", "/containers/web/delete", c, url.Values{"csrf": {tok}, "confirm_name": {"web"}, "purge_data": {"on"}})
 	if rec.Code != 303 || !e.a.called("container-delete alice web purge=true") {
@@ -180,15 +180,15 @@ func TestShellPage(t *testing.T) {
 		t.Fatalf("%d\n%s", rec.Code, body)
 	}
 	if !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "connect-src 'self'") || strings.Contains(csp, "script-src 'unsafe") {
-		t.Errorf("CSP terminala: %s", csp)
+		t.Errorf("terminal CSP: %s", csp)
 	}
-	// inne strony zostają bez skryptów
+	// Other pages must not load scripts.
 	if other := e.do("GET", "/containers", c, nil).Header().Get("Content-Security-Policy"); strings.Contains(other, "script-src") {
-		t.Errorf("CSP zwykłych stron nie powinno zezwalać na skrypty: %s", other)
+		t.Errorf("CSP for regular pages must not allow scripts: %s", other)
 	}
-	// zatrzymany kontener: przekierowanie z komunikatem
+	// A stopped container redirects with a message.
 	if rec := e.do("GET", "/containers/db/shell", c, nil); rec.Code != 303 || rec.Header().Get("Location") != "/containers/db" {
-		t.Errorf("zatrzymany: %d", rec.Code)
+		t.Errorf("stopped container: %d", rec.Code)
 	}
 	for _, f := range []string{"/static/terminal.js", "/static/vendor/xterm.js", "/static/vendor/addon-fit.js", "/static/vendor/xterm.css"} {
 		r := e.do("GET", f, nil, nil)
@@ -201,10 +201,10 @@ func TestShellPage(t *testing.T) {
 	}
 }
 
-// ---- przekaźnik WebSocket ----
+// ---- WebSocket relay ----
 
-// upstream udaje terminal w agencie: odsyła ramki binarne, zapamiętuje tekstowe,
-// a po otrzymaniu "bye" zamyka połączenie z powodem.
+// upstream mocks the agent terminal: it echoes binary frames, records text frames,
+// and closes with a reason after receiving "bye".
 func upstream(t *testing.T) (dial func() (*websocket.Conn, error), texts chan string) {
 	t.Helper()
 	texts = make(chan string, 10)
@@ -223,7 +223,7 @@ func upstream(t *testing.T) (dial func() (*websocket.Conn, error), texts chan st
 			case typ == websocket.MessageText:
 				texts <- string(data)
 			case string(data) == "bye":
-				c.Close(websocket.StatusNormalClosure, "powłoka zakończona")
+				c.Close(websocket.StatusNormalClosure, "shell exited")
 				return
 			default:
 				c.Write(r.Context(), websocket.MessageBinary, append([]byte("echo:"), data...))
@@ -286,13 +286,13 @@ func TestShellRelay(t *testing.T) {
 			t.Errorf("resize: %q", got)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("ramka resize nie dotarła do agenta")
+		t.Fatal("resize frame did not reach the agent")
 	}
-	// zamknięcie od strony agenta przenosi się do przeglądarki razem z powodem
+	// The agent's close frame and reason are forwarded to the browser.
 	conn.Write(ctx, websocket.MessageBinary, []byte("bye"))
 	_, _, err = conn.Read(ctx)
-	if websocket.CloseStatus(err) != websocket.StatusNormalClosure || !strings.Contains(err.Error(), "powłoka zakończona") {
-		t.Fatalf("oczekiwano zamknięcia z powodem, jest %v", err)
+	if websocket.CloseStatus(err) != websocket.StatusNormalClosure || !strings.Contains(err.Error(), "shell exited") {
+		t.Fatalf("expected a close with a reason, got %v", err)
 	}
 }
 
@@ -306,29 +306,29 @@ func TestShellRelayUsesSessionAccountOnly(t *testing.T) {
 	}
 	conn.CloseNow()
 	if !e.a.called("dial-shell alice web ") || e.a.called("dial-shell bob") {
-		t.Errorf("konto musi pochodzić z sesji: %v", e.a.calls)
+		t.Errorf("account must come from the session: %v", e.a.calls)
 	}
 }
 
 func TestShellRelayRejections(t *testing.T) {
 	e, srv, c, _ := liveEnv(t)
 
-	// obcy Origin (cross-site WebSocket hijacking)
+	// Foreign Origin (cross-site WebSocket hijacking).
 	if _, resp, err := dialBrowser(srv, "/containers/web/shell/ws", c, "https://evil.example"); err == nil || resp == nil || resp.StatusCode != 403 {
-		t.Errorf("obcy Origin: %v %v", err, resp)
+		t.Errorf("foreign Origin: %v %v", err, resp)
 	}
 	if e.a.called("dial-shell") {
-		t.Error("obcy Origin nie może dojść do agenta")
+		t.Error("foreign Origin must not reach the agent")
 	}
-	// brak sesji
+	// Missing session.
 	if conn, _, err := dialBrowser(srv, "/containers/web/shell/ws", nil, srv.URL); err == nil {
 		conn.CloseNow()
-		t.Error("bez sesji handshake nie powinien się udać")
+		t.Error("handshake should fail without a session")
 	}
-	// błąd z agenta (kontener nie działa) trafia do przeglądarki jako HTTP 409 z komunikatem
+	// An agent error (container not running) is returned to the browser as HTTP 409 with a message.
 	_, resp, err := dialBrowser(srv, "/containers/web/shell/ws", c, srv.URL)
 	if err == nil || resp == nil || resp.StatusCode != 409 {
-		t.Fatalf("oczekiwano 409, jest %v %v", err, resp)
+		t.Fatalf("expected 409, got %v %v", err, resp)
 	}
 }
 
@@ -353,8 +353,8 @@ func TestShellClosedOnLogout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, _, err = conn.Read(ctx)
-	if err == nil || !strings.Contains(err.Error(), "sesja wygasła") {
-		t.Fatalf("terminal powinien się zamknąć po wylogowaniu, jest %v", err)
+	if err == nil || !strings.Contains(err.Error(), "session expired") {
+		t.Fatalf("terminal should close after sign-out, got %v", err)
 	}
 }
 
@@ -371,21 +371,21 @@ func TestContainerCreateWithCommandAndInteractive(t *testing.T) {
 	if !e.a.called(want) {
 		t.Errorf("%v", e.a.calls)
 	}
-	// komenda z niedomkniętym cudzysłowem: błąd walidacji, agent nie jest wołany, formularz zachowany
+	// Unmatched quote: validation error, agent is not called, and form values are preserved.
 	e.a.calls = nil
 	rec = e.do("POST", "/containers", c, url.Values{
-		"csrf": {tok}, "name": {"deb2"}, "image": {"debian"}, "command": {`sh -c "niedomknięty`}, "interactive": {"on"},
+		"csrf": {tok}, "name": {"deb2"}, "image": {"debian"}, "command": {`sh -c "unmatched`}, "interactive": {"on"},
 	})
 	body := rec.Body.String()
-	if rec.Code != 400 || !strings.Contains(body, "niedomknięty cudzysłów") || e.a.called("create-container") {
+	if rec.Code != 400 || !strings.Contains(body, "unmatched double quote") || e.a.called("create-container") {
 		t.Fatalf("%d %v\n%s", rec.Code, e.a.calls, body)
 	}
-	if !strings.Contains(body, `value="sh -c &#34;niedomknięty"`) || !strings.Contains(body, "name=\"interactive\" checked") {
-		t.Errorf("formularz nie zachował wartości:\n%s", body)
+	if !strings.Contains(body, `value="sh -c &#34;unmatched"`) || !strings.Contains(body, "name=\"interactive\" checked") {
+		t.Errorf("form did not preserve values:\n%s", body)
 	}
-	// strona z podpowiedzią o obrazach systemowych
+	// The page includes guidance for operating system images.
 	if !strings.Contains(e.do("GET", "/containers", c, nil).Body.String(), "sleep infinity") {
-		t.Error("brak podpowiedzi o komendzie dla obrazów systemowych")
+		t.Error("missing command guidance for operating system images")
 	}
 }
 
@@ -398,22 +398,22 @@ func TestContainerPageShowsCommandAndProjectMembership(t *testing.T) {
 		Mounts: []agent.Mount{{Kind: "volume", Source: "podhost-blog-data", Target: "/var/lib/mysql"}}}, State: "inactive"}
 
 	page := e.do("GET", "/containers/deb", c, nil).Body.String()
-	if !strings.Contains(page, "<code>sh -c &#39;echo a b&#39;</code>") || !strings.Contains(page, "tryb interaktywny") || !strings.Contains(page, "Usuń kontener") {
-		t.Errorf("zwykły kontener:\n%s", page)
+	if !strings.Contains(page, "<code>sh -c &#39;echo a b&#39;</code>") || !strings.Contains(page, "interactive mode") || !strings.Contains(page, "Delete container") {
+		t.Errorf("regular container:\n%s", page)
 	}
 	page = e.do("GET", "/containers/blog-db", c, nil).Body.String()
 	if !strings.Contains(page, `href="/projects/blog"`) || !strings.Contains(page, "podhost-blog-data") {
-		t.Errorf("kontener projektu:\n%s", page)
+		t.Errorf("project container:\n%s", page)
 	}
 	if strings.Contains(page, `action="/containers/blog-db/delete"`) {
-		t.Error("kontener z projektu nie może mieć formularza usuwania")
+		t.Error("project container must not have a delete form")
 	}
 	if !strings.Contains(e.do("GET", "/containers", c, nil).Body.String(), `href="/projects/blog"`) {
-		t.Error("lista kontenerów powinna linkować do projektu")
+		t.Error("container list should link to the project")
 	}
 }
 
-// ---- projekty compose ----
+// ---- Compose projects ----
 
 const blogCompose = "services:\n  db:\n    image: mariadb:11\n    environment:\n      MARIADB_ROOT_PASSWORD: tajne\n    volumes: ['data:/var/lib/mysql']\n  deb:\n    image: debian:trixie\n    command: sleep infinity\nvolumes:\n  data:\n"
 
@@ -423,15 +423,15 @@ func TestProjectsRequireCustomerRole(t *testing.T) {
 	tok := e.csrf(admin)
 	for _, p := range []string{"/projects", "/projects/x"} {
 		if rec := e.do("GET", p, admin, nil); rec.Code != 403 {
-			t.Errorf("GET %s jako admin: %d", p, rec.Code)
+			t.Errorf("GET %s as admin: %d", p, rec.Code)
 		}
 		if rec := e.do("GET", p, nil, nil); rec.Code != 303 || rec.Header().Get("Location") != "/login" {
-			t.Errorf("GET %s bez sesji: %d", p, rec.Code)
+			t.Errorf("GET %s without a session: %d", p, rec.Code)
 		}
 	}
 	for _, p := range []string{"/projects", "/projects/x", "/projects/x/start", "/projects/x/delete"} {
 		if rec := e.do("POST", p, admin, url.Values{"csrf": {tok}, "name": {"x"}}); rec.Code != 403 {
-			t.Errorf("POST %s jako admin: %d", p, rec.Code)
+			t.Errorf("POST %s as admin: %d", p, rec.Code)
 		}
 	}
 	if e.a.called("create-project") || e.a.called("project-") {
@@ -442,61 +442,61 @@ func TestProjectsRequireCustomerRole(t *testing.T) {
 func TestProjectCreateFlow(t *testing.T) {
 	e, c, tok := customerEnv(t)
 	page := e.do("GET", "/projects", c, nil).Body.String()
-	if !strings.Contains(page, "docker-compose.yaml") || !strings.Contains(page, "Zablokowane ze względów bezpieczeństwa") {
-		t.Errorf("strona projektów:\n%s", page)
+	if !strings.Contains(page, "docker-compose.yaml") || !strings.Contains(page, "Blocked for security reasons") {
+		t.Errorf("projects page:\n%s", page)
 	}
 	rec := e.do("POST", "/projects", c, url.Values{"csrf": {tok}, "name": {" blog "}, "compose": {blogCompose}, "start": {"on"}})
 	if rec.Code != 303 || rec.Header().Get("Location") != "/projects/blog" || !e.a.called("create-project alice blog start=true") {
 		t.Fatalf("%d %s %v", rec.Code, rec.Header().Get("Location"), e.a.calls)
 	}
 	page = e.do("GET", "/projects/blog", c, nil).Body.String()
-	for _, want := range []string{"Utworzono projekt blog (2 usług)", "blog-db", "blog-deb", `href="/containers/blog-db"`, "MARIADB_ROOT_PASSWORD"} {
+	for _, want := range []string{"Created project blog (2 services)", "blog-db", "blog-deb", `href="/containers/blog-db"`, "MARIADB_ROOT_PASSWORD"} {
 		if !strings.Contains(page, want) {
-			t.Errorf("brak %q:\n%s", want, page)
+			t.Errorf("missing %q:\n%s", want, page)
 		}
 	}
 	if !strings.Contains(e.do("GET", "/projects", c, nil).Body.String(), `href="/projects/blog"`) {
-		t.Error("lista projektów")
+		t.Error("project list")
 	}
-	// projekt innego konta jest niewidoczny
+	// Another account's project is not visible.
 	e.a.projects["bob/secret"] = &agent.ProjectInfo{Project: agent.Project{Name: "secret", Compose: "services: {}"}}
 	if strings.Contains(e.do("GET", "/projects", c, nil).Body.String(), "secret") {
-		t.Error("klient widzi cudzy projekt")
+		t.Error("customer can see another account's project")
 	}
 	if rec := e.do("GET", "/projects/secret", c, nil); rec.Code != 303 || rec.Header().Get("Location") != "/projects" {
-		t.Errorf("cudzy projekt: %d", rec.Code)
+		t.Errorf("another account's project: %d", rec.Code)
 	}
 }
 
 func TestProjectCreateErrorsKeepInput(t *testing.T) {
 	e, c, tok := customerEnv(t)
 	bad := "services:\n  a:\n    image: x\n    privileged: true\n    volumes: ['/etc:/host']\n    ports: ['80:80']\n"
-	rec := e.do("POST", "/projects", c, url.Values{"csrf": {tok}, "name": {"zly"}, "compose": {bad}})
+	rec := e.do("POST", "/projects", c, url.Values{"csrf": {tok}, "name": {"bad"}, "compose": {bad}})
 	body := rec.Body.String()
 	if rec.Code != 400 {
 		t.Fatalf("%d", rec.Code)
 	}
-	for _, want := range []string{"3 problemów", "privileged", "ścieżka hosta", "publikowanie portów", `value="zly"`, "/etc:/host"} {
+	for _, want := range []string{"found 3 problem", "privileged", "host path", "port publishing", `value="bad"`, "/etc:/host"} {
 		if !strings.Contains(body, want) {
-			t.Errorf("brak %q w odpowiedzi", want)
+			t.Errorf("missing %q in response", want)
 		}
 	}
-	// duplikat
+	// Duplicate.
 	e.do("POST", "/projects", c, url.Values{"csrf": {tok}, "name": {"blog"}, "compose": {blogCompose}})
 	rec = e.do("POST", "/projects", c, url.Values{"csrf": {tok}, "name": {"blog"}, "compose": {blogCompose}})
-	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "projekt już istnieje") {
-		t.Errorf("duplikat: %d", rec.Code)
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "project") || !strings.Contains(rec.Body.String(), "already exists") {
+		t.Errorf("duplicate project: %d", rec.Code)
 	}
-	// wstrzyknięcie HTML przez treść pliku jest escapowane
+	// HTML injection through the file content is escaped.
 	evil := "services:\n  a:\n    image: x\n    command: '</textarea><script>alert(1)</script>'\n    wat: 1\n"
 	body = e.do("POST", "/projects", c, url.Values{"csrf": {tok}, "name": {"xss"}, "compose": {evil}}).Body.String()
 	if strings.Contains(body, "<script>alert(1)</script>") || !strings.Contains(body, "&lt;/textarea&gt;&lt;script&gt;") {
-		t.Errorf("brak escapowania treści compose:\n%s", body)
+		t.Errorf("Compose content was not escaped:\n%s", body)
 	}
-	// bez CSRF nic nie dochodzi do agenta
+	// Requests without CSRF must not reach the agent.
 	e.a.calls = nil
 	if rec := e.do("POST", "/projects", c, url.Values{"name": {"x1"}, "compose": {blogCompose}}); rec.Code != 403 || e.a.called("create-project") {
-		t.Errorf("bez csrf: %d", rec.Code)
+		t.Errorf("without CSRF: %d", rec.Code)
 	}
 }
 
@@ -504,7 +504,7 @@ func TestProjectEditActionsDelete(t *testing.T) {
 	e, c, tok := customerEnv(t)
 	e.do("POST", "/projects", c, url.Values{"csrf": {tok}, "name": {"blog"}, "compose": {blogCompose}})
 
-	// edycja z błędem: zachowuje wpisany tekst i pokazuje komunikat, status 400
+	// Invalid edit preserves submitted text and displays an error with status 400.
 	bad := blogCompose + "    privileged: true\n"
 	rec := e.do("POST", "/projects/blog", c, url.Values{"csrf": {tok}, "compose": {bad}, "restart": {"on"}})
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "privileged") || !strings.Contains(rec.Body.String(), "MARIADB_ROOT_PASSWORD") {
@@ -517,9 +517,9 @@ func TestProjectEditActionsDelete(t *testing.T) {
 		t.Fatalf("%d %v", rec.Code, e.a.calls)
 	}
 	if !strings.Contains(e.do("GET", "/projects/blog", c, nil).Body.String(), "mariadb:10") {
-		t.Error("nowa treść nie jest wyświetlana")
+		t.Error("updated content is not displayed")
 	}
-	// akcje: konto z sesji
+	// Actions use the account from the session.
 	for _, a := range []string{"start", "stop", "restart"} {
 		e.do("POST", "/projects/blog/"+a, c, url.Values{"csrf": {tok}, "account": {"bob"}})
 		if !e.a.called("project-" + a + " alice blog") {
@@ -527,12 +527,12 @@ func TestProjectEditActionsDelete(t *testing.T) {
 		}
 	}
 	if e.a.called("project-start bob") {
-		t.Error("konto z formularza")
+		t.Error("account from the form was used")
 	}
-	// usuwanie wymaga potwierdzenia nazwą
+	// Deletion requires confirmation by name.
 	e.do("POST", "/projects/blog/delete", c, url.Values{"csrf": {tok}, "confirm_name": {"inny"}})
 	if e.a.called("project-delete") {
-		t.Fatal("usunięto bez potwierdzenia")
+		t.Fatal("project was deleted without confirmation")
 	}
 	rec = e.do("POST", "/projects/blog/delete", c, url.Values{"csrf": {tok}, "confirm_name": {"blog"}, "purge_data": {"on"}})
 	if rec.Code != 303 || !e.a.called("project-delete alice blog purge=true") {

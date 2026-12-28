@@ -26,7 +26,7 @@ func TestLimitsValidate(t *testing.T) {
 	}
 	for _, l := range bad {
 		if err := l.Validate(); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%+v: oczekiwano ErrInvalid, jest %v", l, err)
+			t.Errorf("%+v: expected ErrInvalid, got %v", l, err)
 		}
 	}
 }
@@ -38,7 +38,7 @@ func TestLimitsProperties(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 	if len((Limits{}).properties()) != 0 {
-		t.Error("puste limity powinny dać zero właściwości")
+		t.Error("empty limits should produce no properties")
 	}
 }
 
@@ -49,13 +49,13 @@ func TestConfigValidate(t *testing.T) {
 	c := DefaultConfig()
 	c.SubIDBase = 50000 // nachodzi na zakres UID
 	if c.Validate() == nil {
-		t.Error("oczekiwano błędu: SubIDBase <= UIDMax")
+		t.Error("expected an error: SubIDBase <= UIDMax")
 	}
 	c = DefaultConfig()
-	c.UIDMax = 4000000 // zakres subuid przekroczyłby 2^32
+	c.UIDMax = 4000000 // The subuid range would exceed 2^32.
 	c.SubIDBase = 4100000
 	if c.Validate() == nil {
-		t.Error("oczekiwano błędu: przepełnienie zakresu subuid")
+		t.Error("expected an error: subuid range overflow")
 	}
 	cfg, err := ConfigFromEnv(func(k string) string {
 		return map[string]string{"PODHOST_UID_MIN": "20000", "PODHOST_HOME_BASE": "/srv/home"}[k]

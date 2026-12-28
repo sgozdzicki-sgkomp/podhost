@@ -6,13 +6,13 @@ import (
 	"strconv"
 )
 
-// Limits to limity zasobów nakładane na user-UID.slice (obejmują sesje SSH
-// i wszystkie rootless kontenery danego konta).
+// Limits are resource limits applied to user-UID.slice (including SSH sessions
+// and all rootless containers belonging to that account).
 type Limits struct {
-	MemoryMax string `json:"memory_max,omitempty"` // np. "512M", "2G", "infinity"
-	CPUQuota  string `json:"cpu_quota,omitempty"`  // np. "50%", "200%" (=2 rdzenie)
-	TasksMax  string `json:"tasks_max,omitempty"`  // np. "512", "infinity"
-	IOWeight  int    `json:"io_weight,omitempty"`  // 1..10000, domyślnie systemd ma 100
+	MemoryMax string `json:"memory_max,omitempty"` // e.g. "512M", "2G", "infinity"
+	CPUQuota  string `json:"cpu_quota,omitempty"`  // e.g. "50%", "200%" (= 2 cores)
+	TasksMax  string `json:"tasks_max,omitempty"`  // e.g. "512", "infinity"
+	IOWeight  int    `json:"io_weight,omitempty"`  // 1..10000; systemd defaults to 100.
 }
 
 var (
@@ -25,22 +25,22 @@ func (l Limits) IsZero() bool { return l == Limits{} }
 
 func (l Limits) Validate() error {
 	if l.MemoryMax != "" && !reMemory.MatchString(l.MemoryMax) {
-		return invalidf("memory_max %q: oczekiwano np. 512M, 2G albo infinity", l.MemoryMax)
+		return invalidf("memory_max %q: expected a value such as 512M, 2G, or infinity", l.MemoryMax)
 	}
 	if l.CPUQuota != "" && !reCPU.MatchString(l.CPUQuota) {
-		return invalidf("cpu_quota %q: oczekiwano np. 50%% albo 200%%", l.CPUQuota)
+		return invalidf("cpu_quota %q: expected a value such as 50%% or 200%%", l.CPUQuota)
 	}
 	if l.TasksMax != "" && !reTasks.MatchString(l.TasksMax) {
-		return invalidf("tasks_max %q: oczekiwano liczby albo infinity", l.TasksMax)
+		return invalidf("tasks_max %q: expected a number or infinity", l.TasksMax)
 	}
 	if l.IOWeight != 0 && (l.IOWeight < 1 || l.IOWeight > 10000) {
-		return invalidf("io_weight %d: dozwolone 1..10000", l.IOWeight)
+		return invalidf("io_weight %d: allowed range is 1–10000", l.IOWeight)
 	}
 	return nil
 }
 
-// properties zwraca argumenty dla `systemctl set-property`, w stałej kolejności.
-// Wartości przeszły wcześniej Validate, więc nie zawierają niczego poza [0-9A-Za-z%].
+// properties returns arguments for `systemctl set-property` in a stable order.
+// Values have already passed Validate and contain only [0-9A-Za-z%].
 func (l Limits) properties() []string {
 	var p []string
 	if l.MemoryMax != "" {

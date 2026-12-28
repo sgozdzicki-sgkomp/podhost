@@ -1,11 +1,11 @@
 {{define "content"}}
 {{with .Project}}
-<p><a href="/projects">← wszystkie projekty</a></p>
+<p><a href="/projects">← All projects</a></p>
 <h1>{{.Name}}</h1>
 
 <section class="card">
   <table>
-    <thead><tr><th>Usługa</th><th>Kontener</th><th>Obraz</th><th>Stan</th></tr></thead>
+    <thead><tr><th>Service</th><th>Container</th><th>Image</th><th>Status</th></tr></thead>
     <tbody>
     {{range .Containers}}
       <tr>
@@ -19,34 +19,34 @@
     </tbody>
   </table>
   <div class="actions">
-    <form class="inline" method="post" action="/projects/{{.Name}}/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Uruchom wszystko</button></form>
-    <form class="inline" method="post" action="/projects/{{.Name}}/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Restartuj</button></form>
-    <form class="inline" method="post" action="/projects/{{.Name}}/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Zatrzymaj</button></form>
+    <form class="inline" method="post" action="/projects/{{.Name}}/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Start all</button></form>
+    <form class="inline" method="post" action="/projects/{{.Name}}/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Restart</button></form>
+    <form class="inline" method="post" action="/projects/{{.Name}}/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Stop</button></form>
   </div>
-  {{if .Warnings}}<h3>Ostrzeżenia</h3><ul>{{range .Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Warnings}}<h3>Warnings</h3><ul>{{range .Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </section>
 
 <section class="card">
-  <h2>Plik compose</h2>
+  <h2>Compose file</h2>
   <form method="post" action="/projects/{{.Name}}" autocomplete="off">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <textarea class="code" name="compose" rows="18" spellcheck="false" required>{{$.Form.compose}}</textarea>
-    <label class="check"><input type="checkbox" name="restart" checked> Zrestartuj usługi po zapisaniu, aby zastosować zmiany</label>
-    <button type="submit">Zapisz</button>
+    <label class="check"><input type="checkbox" name="restart" checked> Restart services after saving to apply changes</label>
+    <button type="submit">Save</button>
   </form>
-  <p class="muted">Usługi usunięte z pliku są zatrzymywane i usuwane; wolumeny z danymi zostają. Błędny plik nie zmienia działającego projektu.
-  Kopia pliku leży na koncie: <code>~/podhost/{{.Name}}/docker-compose.yaml</code>, katalogi <code>./…</code> z <code>volumes</code> powstają obok niej.</p>
+  <p class="muted">Services removed from the file are stopped and removed; data volumes are kept. An invalid file does not change the running project.
+  A copy is stored in your account at <code>~/podhost/{{.Name}}/docker-compose.yaml</code>; directories referenced by <code>./…</code> volume mounts are created alongside it.</p>
   {{template "composeHelp"}}
 </section>
 
 <section class="card danger">
-  <h2>Usuń projekt</h2>
+  <h2>Delete project</h2>
   <form method="post" action="/projects/{{.Name}}/delete" autocomplete="off">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <p>Zatrzymuje i usuwa wszystkie usługi oraz sieć projektu.</p>
-    <label class="check"><input type="checkbox" name="purge_data"> Usuń też wolumeny i katalog projektu z danymi (<b>bezpowrotnie</b>)</label>
-    <label>Aby potwierdzić, wpisz <code>{{.Name}}</code> <input name="confirm_name" required placeholder="{{.Name}}"></label>
-    <button type="submit" class="btn-danger">Usuń projekt</button>
+    <p>Stops and removes all services and the project network.</p>
+    <label class="check"><input type="checkbox" name="purge_data"> Also delete volumes and the project data directory (<b>permanently</b>)</label>
+    <label>To confirm, enter <code>{{.Name}}</code> <input name="confirm_name" required placeholder="{{.Name}}"></label>
+    <button type="submit" class="btn-danger">Delete project</button>
   </form>
 </section>
 {{end}}

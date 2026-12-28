@@ -17,15 +17,15 @@ import (
 	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
-// Wszystkie operacje na kontenerach dotyczą wyłącznie konta z sesji (sess.User).
-// Nazwa konta nigdy nie pochodzi z żądania, więc klient nie sięgnie do cudzych kontenerów.
+// All container operations are scoped to the account in the session (sess.User).
+// The account name never comes from the request, so customers cannot access other users' containers.
 
-// terminalCSP: strona terminala potrzebuje skryptów własnych (xterm.js) i WebSocketu do
-// tego samego originu. 'unsafe-inline' dotyczy tylko stylów: xterm wstawia elementy <style>.
+// The terminal page needs local scripts (xterm.js) and a same-origin WebSocket.
+// 'unsafe-inline' applies only to styles because xterm inserts <style> elements.
 const terminalCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
-// commandText zamienia listę argumentów na napis do wyświetlenia (z cudzysłowami tam, gdzie trzeba).
+// commandText formats arguments for display, adding quotes where needed.
 func commandText(args []string) string {
 	q := make([]string, len(args))
 	for i, a := range args {
@@ -40,19 +40,19 @@ func commandText(args []string) string {
 func stateLabel(s string) string {
 	switch s {
 	case "active":
-		return "działa"
+		return "running"
 	case "activating":
-		return "uruchamianie…"
+		return "starting…"
 	case "deactivating":
-		return "zatrzymywanie…"
+		return "stopping…"
 	case "inactive":
-		return "zatrzymany"
+		return "stopped"
 	case "failed":
-		return "błąd"
+		return "failed"
 	case "missing":
-		return "brak definicji"
+		return "no definition"
 	}
-	return "nieznany"
+	return "unknown"
 }
 
 func stateClass(s string) string {
@@ -67,7 +67,7 @@ func stateClass(s string) string {
 	return "st-off"
 }
 
-// parseEnv czyta linie NAZWA=wartość (puste i zaczynające się od # pomija).
+// parseEnv reads NAME=value lines, ignoring empty lines and lines starting with #.
 func parseEnv(text string) (map[string]string, error) {
 	env := map[string]string{}
 	for i, ln := range strings.Split(text, "\n") {
@@ -77,7 +77,7 @@ func parseEnv(text string) (map[string]string, error) {
 		}
 		k, v, ok := strings.Cut(ln, "=")
 		if !ok || strings.TrimSpace(k) == "" {
-			return nil, fmt.Errorf("Zmienne środowiskowe, linia %d: oczekiwano NAZWA=wartość.", i+1)
+			return nil, fmt.Errorf("Environment variables, line %d: expected NAME=value.", i+1)
 		}
 		env[strings.TrimSpace(k)] = strings.TrimSpace(v)
 	}
@@ -86,7 +86,7 @@ func parseEnv(text string) (map[string]string, error) {
 
 func (s *Server) containersPage(w http.ResponseWriter, r *http.Request, sess *Session) {
 	list, err := s.agent.ListContainers(r.Context(), sess.User)
-	d := pageData{Title: "Kontenery", Containers: list, Form: map[string]string{"start": "on"}}
+	d := pageData{Title: "Containers", Containers: list, Form: map[string]string{"start": "on"}}
 	if err != nil {
 		d.Flash = &flash{Kind: "err", Text: userMessage(err)}
 	}
@@ -112,11 +112,11 @@ func (s *Server) containerCreate(w http.ResponseWriter, r *http.Request, sess *S
 	if r.PostFormValue("start") == "on" {
 		form["start"] = "on"
 	}
-	// przy błędzie pokazujemy formularz z wpisanymi wartościami zamiast przekierowania
+	// On error, re-render the form with the submitted values instead of redirecting.
 	fail := func(status int, msg string) {
 		list, _ := s.agent.ListContainers(r.Context(), sess.User)
 		s.render(w, status, "containers", sess, pageData{
-			Title: "Kontenery", Containers: list, Form: form, Flash: &flash{Kind: "err", Text: msg},
+			Title: "Containers", Containers: list, Form: form, Flash: &flash{Kind: "err", Text: msg},
 		})
 	}
 	env, err := parseEnv(form["env"])
@@ -143,9 +143,9 @@ func (s *Server) containerCreate(w http.ResponseWriter, r *http.Request, sess *S
 		fail(status, userMessage(err))
 		return
 	}
-	msg := "Utworzono kontener " + info.Name + "."
+	msg := "Created container " + info.Name + "."
 	if form["start"] == "on" {
-		msg += " Uruchamianie może potrwać (pobieranie obrazu)."
+		msg += " Startup may take a while while the image downloads."
 	}
 	sess.setFlash("ok", msg)
 	http.Redirect(w, r, "/containers/"+url.PathEscape(info.Name), http.StatusSeeOther)
@@ -163,7 +163,7 @@ func (s *Server) containerPage(w http.ResponseWriter, r *http.Request, sess *Ses
 		logs = &agent.ContainerLogs{}
 	}
 	s.render(w, http.StatusOK, "container", sess, pageData{
-		Title: "Kontener " + info.Name, Container: info, Logs: logs,
+		Title: "Container " + info.Name, Container: info, Logs: logs,
 		Refresh: info.State == "activating" || info.State == "deactivating",
 	})
 }
@@ -183,7 +183,7 @@ func (s *Server) containerAction(action, okMsg string) handlerFunc {
 func (s *Server) containerDelete(w http.ResponseWriter, r *http.Request, sess *Session) {
 	name := r.PathValue("name")
 	if r.PostFormValue("confirm_name") != name {
-		sess.setFlash("err", "Aby usunąć kontener, wpisz jego nazwę w polu potwierdzenia.")
+		sess.setFlash("err", "To delete the container, enter its name in the confirmation field.")
 		http.Redirect(w, r, "/containers/"+url.PathEscape(name), http.StatusSeeOther)
 		return
 	}
@@ -192,7 +192,7 @@ func (s *Server) containerDelete(w http.ResponseWriter, r *http.Request, sess *S
 		http.Redirect(w, r, "/containers/"+url.PathEscape(name), http.StatusSeeOther)
 		return
 	}
-	sess.setFlash("ok", "Usunięto kontener "+name+".")
+	sess.setFlash("ok", "Deleted container "+name+".")
 	http.Redirect(w, r, "/containers", http.StatusSeeOther)
 }
 
@@ -206,12 +206,12 @@ func (s *Server) shellPage(w http.ResponseWriter, r *http.Request, sess *Session
 		return
 	}
 	if info.State != "active" {
-		sess.setFlash("err", "Kontener nie działa. Uruchom go, aby otworzyć terminal.")
+		sess.setFlash("err", "The container is not running. Start it to open a terminal.")
 		http.Redirect(w, r, "/containers/"+url.PathEscape(info.Name), http.StatusSeeOther)
 		return
 	}
 	w.Header().Set("Content-Security-Policy", terminalCSP)
-	s.render(w, http.StatusOK, "shell", sess, pageData{Title: "Terminal " + info.Name, Container: info})
+	s.render(w, http.StatusOK, "shell", sess, pageData{Title: "Terminal: " + info.Name, Container: info})
 }
 
 func clampInt(s string, def, min, max int) int {
@@ -222,8 +222,8 @@ func clampInt(s string, def, min, max int) int {
 	return n
 }
 
-// shellWS przekazuje WebSocket przeglądarki do terminala w agencie. Panel nie interpretuje
-// danych terminala; pilnuje tylko sesji, konta (z sesji) i ważności sesji w trakcie połączenia.
+// shellWS forwards the browser WebSocket to the agent's terminal. The panel does not interpret
+// terminal data; it only enforces the session account and checks session validity while connected.
 func (s *Server) shellWS(w http.ResponseWriter, r *http.Request, sess *Session) {
 	if !sameOrigin(r) { // dodatkowo do kontroli Origin w bibliotece
 		http.Error(w, "forbidden (cross-origin)", http.StatusForbidden)
@@ -233,7 +233,7 @@ func (s *Server) shellWS(w http.ResponseWriter, r *http.Request, sess *Session) 
 	q := r.URL.Query()
 	up, err := s.agent.DialShell(r.Context(), sess.User, name, clampInt(q.Get("cols"), 80, 1, 500), clampInt(q.Get("rows"), 24, 1, 500))
 	if err != nil {
-		status, msg := http.StatusBadGateway, "Terminal jest niedostępny."
+		status, msg := http.StatusBadGateway, "Terminal is unavailable."
 		var ae *APIError
 		if errors.As(err, &ae) && (ae.Status == http.StatusNotFound || ae.Status == http.StatusConflict || ae.Status == http.StatusBadRequest) {
 			status, msg = ae.Status, ae.Message
@@ -244,7 +244,7 @@ func (s *Server) shellWS(w http.ResponseWriter, r *http.Request, sess *Session) 
 		return
 	}
 	defer up.CloseNow()
-	down, err := websocket.Accept(w, r, nil) // domyślnie odrzuca obcy Origin
+	down, err := websocket.Accept(w, r, nil) // Rejects foreign Origin values by default.
 	if err != nil {
 		return
 	}
@@ -266,7 +266,7 @@ func (s *Server) shellWS(w http.ResponseWriter, r *http.Request, sess *Session) 
 				return
 			}
 			if userInput && time.Since(lastTouch) > 30*time.Second {
-				s.sessions.touch(token) // pisanie w terminalu podtrzymuje sesję
+				s.sessions.touch(token) // Typing in the terminal keeps the session active.
 				lastTouch = time.Now()
 			}
 			if err := dst.Write(ctx, typ, data); err != nil {
@@ -275,10 +275,10 @@ func (s *Server) shellWS(w http.ResponseWriter, r *http.Request, sess *Session) 
 			}
 		}
 	}
-	go pump(down, up, false) // wyjście terminala -> przeglądarka
+	go pump(down, up, false) // Terminal output -> browser.
 	go pump(up, down, true)  // klawisze i zmiana rozmiaru -> agent
 
-	// wylogowanie lub wygaśnięcie sesji zamyka terminal
+	// Logging out or session expiration closes the terminal.
 	tick := time.NewTicker(s.shellCheckEvery)
 	defer tick.Stop()
 	var cerr error
@@ -289,7 +289,7 @@ loop:
 			break loop
 		case <-tick.C:
 			if !s.sessions.valid(token) {
-				cerr = websocket.CloseError{Code: websocket.StatusPolicyViolation, Reason: "sesja wygasła"}
+				cerr = websocket.CloseError{Code: websocket.StatusPolicyViolation, Reason: "session expired"}
 				break loop
 			}
 		}
@@ -300,7 +300,7 @@ loop:
 	if errors.As(cerr, &ce) {
 		code, reason = ce.Code, ce.Reason
 	}
-	switch code { // te kody są zarezerwowane i nie wolno ich wysyłać w ramce zamknięcia
+	switch code { // These codes are reserved and must not be sent in a close frame.
 	case websocket.StatusNoStatusRcvd, websocket.StatusAbnormalClosure, websocket.StatusTLSHandshake:
 		code = websocket.StatusNormalClosure
 	}

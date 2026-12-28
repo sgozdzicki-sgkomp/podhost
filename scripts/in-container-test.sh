@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wykonywany w kontenerze docelowej dystrybucji.
+# Run inside a target distribution container.
 set -eu
 
 case "$PKG" in
@@ -13,10 +13,10 @@ case "$PKG" in
     arch=$(uname -m)
     dnf install -y -q /dist/podhost-*."$arch".rpm
     ;;
-  *) echo "nieznany PKG=$PKG" >&2; exit 2 ;;
+  *) echo "unknown PKG=$PKG" >&2; exit 2 ;;
 esac
 
-echo "-- sprawdzam instalację"
+echo "-- checking installation"
 test -x /usr/bin/podhost-panel
 test -x /usr/libexec/podhost/podhost-agent
 test -f /usr/lib/systemd/system/podhost-agent.service
@@ -30,13 +30,13 @@ podhost-panel --version
 /usr/libexec/podhost/podhost-agent --version
 podman --version
 
-echo "-- usuwam"
+echo "-- removing"
 case "$PKG" in
   deb) apt-get remove -y -qq podhost ;;
   rpm) dnf remove -y -q podhost ;;
 esac
 test ! -e /usr/bin/podhost-panel
 test ! -e /usr/libexec/podhost/podhost-agent
-# użytkownik systemowy celowo zostaje po usunięciu paczki
+# The system user is intentionally kept after package removal.
 getent passwd podhost >/dev/null
 echo "-- OK"

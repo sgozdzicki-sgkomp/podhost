@@ -4,11 +4,11 @@ package agent
 
 import "errors"
 
-// Poza Linuksem terminale nie są wspierane (agent działa tylko na Linuksie).
+// Terminals are unsupported outside Linux (the agent only runs on Linux).
 type ptySession struct{ done chan struct{} }
 
 func startPTY(*Cred, []string, []string, uint16, uint16) (*ptySession, error) {
-	return nil, errors.New("terminal wymaga Linuksa")
+	return nil, errors.New("terminal requires Linux")
 }
 func (*ptySession) Read([]byte) (int, error)    { return 0, errors.New("unsupported") }
 func (*ptySession) Write([]byte) (int, error)   { return 0, errors.New("unsupported") }

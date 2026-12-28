@@ -1,6 +1,6 @@
-// podhost-agent: uprzywilejowany demon (root) wykonujący wąski, whitelistowany
-// zestaw operacji na kontach (useradd, subuid/subgid, linger, limity cgroup).
-// Panel rozmawia z nim po gnieździe unixowym; peer jest weryfikowany przez SO_PEERCRED.
+// podhost-agent is a privileged (root) daemon that performs a narrow, allowlisted
+// set of account operations (useradd, subuid/subgid, linger, and cgroup limits).
+// The panel communicates with it over a Unix socket; peers are verified with SO_PEERCRED.
 package main
 
 import (
@@ -29,9 +29,9 @@ func env(k, def string) string {
 }
 
 func main() {
-	socket := flag.String("socket", env("PODHOST_AGENT_SOCKET", "/run/podhost/agent.sock"), "ścieżka gniazda unixowego")
-	panelUser := flag.String("panel-user", env("PODHOST_PANEL_USER", "podhost"), "użytkownik panelu, który może używać agenta (oprócz roota)")
-	showVersion := flag.Bool("version", false, "wypisz wersję i zakończ")
+	socket := flag.String("socket", env("PODHOST_AGENT_SOCKET", "/run/podhost/agent.sock"), "Unix socket path")
+	panelUser := flag.String("panel-user", env("PODHOST_PANEL_USER", "podhost"), "panel user allowed to use the agent (in addition to root)")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
@@ -40,22 +40,22 @@ func main() {
 
 	cfg, err := agent.ConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatalf("konfiguracja: %v", err)
+		log.Fatalf("configuration: %v", err)
 	}
 	if os.Geteuid() != 0 {
-		log.Printf("OSTRZEŻENIE: agent nie działa jako root, operacje na kontach się nie powiodą")
+		log.Printf("WARNING: agent is not running as root; account operations will fail")
 	}
 	runner := agent.ExecRunner{}
 	mgr := agent.NewManager(cfg, runner)
 
 	allowed := []uint32{0}
 	if uid, err := agent.LookupUID(context.Background(), runner, *panelUser); err != nil {
-		log.Printf("OSTRZEŻENIE: nie znaleziono użytkownika panelu %q (%v) – dostęp tylko dla roota", *panelUser, err)
+		log.Printf("WARNING: panel user %q was not found (%v); only root will have access", *panelUser, err)
 	} else {
 		allowed = append(allowed, uid)
 	}
 
-	// Gniazdo tworzone z umask 0117 => 0660 od początku (bez okna z luźniejszymi prawami).
+	// Create the socket with umask 0117 so it has mode 0660 from the start.
 	old := syscall.Umask(0o117)
 	_ = os.Remove(*socket)
 	ln, err := net.Listen("unix", *socket)
@@ -74,7 +74,7 @@ func main() {
 		_ = srv.Shutdown(shCtx)
 	}()
 
-	log.Printf("podhost-agent %s: gniazdo %s, UID-y z dostępem %v, zakres kont %d-%d",
+	log.Printf("podhost-agent %s: socket %s, allowed UIDs %v, managed account range %d-%d",
 		version, *socket, allowed, cfg.UIDMin, cfg.UIDMax)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)

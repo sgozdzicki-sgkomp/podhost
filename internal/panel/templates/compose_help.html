@@ -1,13 +1,13 @@
 {{define "composeHelp"}}
 <details class="help">
-  <summary>Co jest wspierane, a co zablokowane</summary>
-  <p><b>Wspierane:</b> <code>image</code>, <code>command</code>, <code>environment</code>, <code>volumes</code> (wolumeny nazwane z sekcji <code>volumes:</code>
-  oraz katalogi projektu <code>./katalog:/cel[:ro]</code>), <code>depends_on</code>, <code>restart</code>, <code>working_dir</code>, <code>user</code>,
-  <code>tty</code>, <code>stdin_open</code>. Znak <code>$</code> w wartościach zapisuj jako <code>$$</code>; interpolacja <code>${ZMIENNA}</code> nie działa.</p>
-  <p><b>Zablokowane ze względów bezpieczeństwa:</b> ścieżki hosta w <code>volumes</code> (np. <code>/etc:/x</code>), <code>privileged</code>, <code>network_mode</code>,
-  <code>pid</code>, <code>ipc</code>, <code>cap_add</code>, <code>devices</code>, <code>security_opt</code>, <code>sysctls</code>, <code>driver_opts</code> wolumenów.
-  Kontenery działają jako Twoje konto, ale te opcje pozwoliłyby zaglądać do zasobów innych klientów.</p>
-  <p><b>Jeszcze niewspierane:</b> <code>ports</code> (publikowanie portów), <code>build</code>, <code>env_file</code>, <code>entrypoint</code>, <code>healthcheck</code>,
-  <code>networks</code>, kotwice i aliasy YAML.</p>
+  <summary>Supported and blocked options</summary>
+  <p><b>Supported:</b> <code>image</code>, <code>command</code>, <code>environment</code>, <code>volumes</code> (named volumes declared in the <code>volumes:</code>
+  section and project directories such as <code>./directory:/target[:ro]</code>), <code>depends_on</code>, <code>restart</code>, <code>working_dir</code>, <code>user</code>,
+  <code>tty</code>, <code>stdin_open</code>. Escape <code>$</code> as <code>$$</code>; <code>${VARIABLE}</code> interpolation is not supported.</p>
+  <p><b>Blocked for security reasons:</b> host paths in <code>volumes</code> (e.g. <code>/etc:/x</code>), <code>privileged</code>, <code>network_mode</code>,
+  <code>pid</code>, <code>ipc</code>, <code>cap_add</code>, <code>devices</code>, <code>security_opt</code>, <code>sysctls</code>, and volume <code>driver_opts</code>.
+  Containers run as your account, but these options could expose other customers' resources.</p>
+  <p><b>Not yet supported:</b> <code>ports</code> (port publishing), <code>build</code>, <code>env_file</code>, <code>entrypoint</code>, <code>healthcheck</code>,
+  <code>networks</code>, YAML anchors, and YAML aliases.</p>
 </details>
 {{end}}

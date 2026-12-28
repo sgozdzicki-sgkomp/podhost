@@ -17,16 +17,16 @@ import (
 	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
-// fakeAgent to atrapa agenta w pamięci.
+// fakeAgent is an in-memory mock of the agent.
 type fakeAgent struct {
 	mu       sync.Mutex
 	accounts map[string]*agent.Account
-	users    map[string][2]string // login -> {hasło, rola}
+	users    map[string][2]string // username -> {password, role}
 	calls    []string
 	down     bool
 
-	projects   map[string]*agent.ProjectInfo   // "konto/nazwa"
-	containers map[string]*agent.ContainerInfo // "konto/nazwa"
+	projects   map[string]*agent.ProjectInfo   // "account/name"
+	containers map[string]*agent.ContainerInfo // "account/name"
 	logs       agent.ContainerLogs
 	dial       func(account, name string, cols, rows int) (*websocket.Conn, error)
 }
@@ -85,7 +85,7 @@ func (f *fakeAgent) Get(_ context.Context, n string) (*agent.Account, error) {
 func (f *fakeAgent) Create(_ context.Context, r agent.CreateRequest) (*agent.Account, error) {
 	f.rec("create " + r.Name + " pw=" + r.Password + " mem=" + r.Limits.MemoryMax)
 	if _, ok := f.accounts[r.Name]; ok {
-		return nil, &APIError{Status: 409, Message: "conflict: konto istnieje"}
+		return nil, &APIError{Status: 409, Message: fmt.Sprintf("conflict: account %q is already managed", r.Name)}
 	}
 	a := &agent.Account{Name: r.Name, UID: 10000 + len(f.accounts), Source: agent.SourceLocal, Home: "/home/" + r.Name, Limits: r.Limits, CreatedAt: time.Now()}
 	f.accounts[r.Name] = a
@@ -171,7 +171,7 @@ func (e *env) login(user, pw string) *http.Cookie {
 			return c
 		}
 	}
-	e.t.Fatal("brak ciasteczka sesji")
+	e.t.Fatal("missing session cookie")
 	return nil
 }
 
@@ -186,7 +186,7 @@ func (e *env) csrf(c *http.Cookie) string {
 	if m := csrfRe.FindStringSubmatch(e.do("GET", "/me", c, nil).Body.String()); m != nil {
 		return m[1]
 	}
-	e.t.Fatalf("brak tokenu csrf (%s)", body)
+	e.t.Fatalf("missing CSRF token (%s)", body)
 	return ""
 }
 
@@ -207,20 +207,20 @@ func TestUnauthenticatedRedirectsToLogin(t *testing.T) {
 		}
 	}
 	if a := e.a; a.called("create") || a.called("delete") {
-		t.Error("niezalogowany nie może niczego wywołać w agencie")
+		t.Error("unauthenticated users must not call the agent")
 	}
 }
 
 func TestLoginPageAndHeaders(t *testing.T) {
 	e := newEnv(t)
 	rec := e.do("GET", "/login", nil, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Logowanie") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Sign in") {
 		t.Fatal(rec.Code)
 	}
 	h := rec.Header()
 	if !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") ||
 		h.Get("X-Frame-Options") != "DENY" || h.Get("Cache-Control") != "no-store" || h.Get("X-Content-Type-Options") != "nosniff" {
-		t.Errorf("brak nagłówków bezpieczeństwa: %v", h)
+		t.Errorf("missing security headers: %v", h)
 	}
 	css := e.do("GET", "/static/style.css", nil, nil)
 	if css.Code != 200 || !strings.Contains(css.Body.String(), "--accent") {
@@ -231,21 +231,21 @@ func TestLoginPageAndHeaders(t *testing.T) {
 func TestLoginFailureAndSuccess(t *testing.T) {
 	e := newEnv(t)
 	rec := e.do("POST", "/login", nil, url.Values{"username": {"moon"}, "password": {"zle"}})
-	if rec.Code != 401 || len(rec.Result().Cookies()) != 0 || !strings.Contains(rec.Body.String(), "Nieprawidłowa nazwa użytkownika lub hasło") {
+	if rec.Code != 401 || len(rec.Result().Cookies()) != 0 || !strings.Contains(rec.Body.String(), "Invalid username or password") {
 		t.Fatalf("%d %v", rec.Code, rec.Result().Cookies())
 	}
 	c := e.login("moon", "admin-haslo-123")
 	if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/" || len(c.Value) < 40 {
-		t.Errorf("ciasteczko: %+v", c)
+		t.Errorf("cookie: %+v", c)
 	}
 	if rec := e.do("GET", "/", c, nil); rec.Header().Get("Location") != "/accounts" {
-		t.Errorf("admin => /accounts, jest %s", rec.Header().Get("Location"))
+		t.Errorf("admin should redirect to /accounts, got %s", rec.Header().Get("Location"))
 	}
 	body := e.do("GET", "/accounts", c, nil).Body.String()
-	if !strings.Contains(body, "moon") || !strings.Contains(body, "administrator") || !strings.Contains(body, "Brak kont") {
-		t.Errorf("lista kont admina:\n%s", body)
+	if !strings.Contains(body, "moon") || !strings.Contains(body, "administrator") || !strings.Contains(body, "No accounts") {
+		t.Errorf("admin account list:\n%s", body)
 	}
-	// agent niedostępny => 502, nie 401
+	// An unavailable agent returns 502, not 401.
 	e.a.down = true
 	if rec := e.do("POST", "/login", nil, url.Values{"username": {"moon"}, "password": {"x"}}); rec.Code != 502 {
 		t.Errorf("agent down: %d", rec.Code)
@@ -255,7 +255,7 @@ func TestLoginFailureAndSuccess(t *testing.T) {
 func TestSessionTokensDifferPerLogin(t *testing.T) {
 	e := newEnv(t)
 	if e.login("moon", "admin-haslo-123").Value == e.login("moon", "admin-haslo-123").Value {
-		t.Fatal("token sesji musi być nowy przy każdym logowaniu")
+		t.Fatal("a new session token must be issued for every sign-in")
 	}
 }
 
@@ -266,7 +266,7 @@ func TestLoginRateLimitPerIP(t *testing.T) {
 	}
 	rec := e.do("POST", "/login", nil, url.Values{"username": {"moon"}, "password": {"admin-haslo-123"}})
 	if rec.Code != 429 {
-		t.Fatalf("oczekiwano 429, jest %d", rec.Code)
+		t.Fatalf("expected 429, got %d", rec.Code)
 	}
 }
 
@@ -277,7 +277,7 @@ func TestCustomerAccessIsolated(t *testing.T) {
 	c := e.login("alice", "alice-haslo-123")
 
 	if rec := e.do("GET", "/", c, nil); rec.Header().Get("Location") != "/containers" {
-		t.Errorf("klient => /containers, jest %s", rec.Header().Get("Location"))
+		t.Errorf("customer should redirect to /containers, got %s", rec.Header().Get("Location"))
 	}
 	me := e.do("GET", "/me", c, nil).Body.String()
 	if !strings.Contains(me, "RAM 512M") || strings.Contains(me, "bob") {
@@ -285,22 +285,22 @@ func TestCustomerAccessIsolated(t *testing.T) {
 	}
 	for _, p := range []string{"/accounts", "/accounts/bob"} {
 		if rec := e.do("GET", p, c, nil); rec.Code != 403 {
-			t.Errorf("GET %s jako klient: %d", p, rec.Code)
+			t.Errorf("GET %s as customer: %d", p, rec.Code)
 		}
 	}
 	tok := e.csrf(c)
 	for _, p := range []string{"/accounts", "/accounts/bob/delete", "/accounts/bob/limits", "/accounts/bob/password", "/accounts/adopt"} {
 		rec := e.do("POST", p, c, url.Values{"csrf": {tok}, "name": {"x"}, "confirm_name": {"bob"}, "password": {"x"}})
 		if rec.Code != 403 {
-			t.Errorf("POST %s jako klient: %d", p, rec.Code)
+			t.Errorf("POST %s as customer: %d", p, rec.Code)
 		}
 	}
 	if e.a.called("create") || e.a.called("delete") || e.a.called("limits") || e.a.called("adopt") {
-		t.Errorf("klient wywołał operacje admina: %v", e.a.calls)
+		t.Errorf("customer invoked admin operations: %v", e.a.calls)
 	}
-	// /me używa nazwy z sesji; parametry żądania są ignorowane
+	// /me uses the name from the session; request parameters are ignored.
 	if body := e.do("GET", "/me?name=bob", c, nil).Body.String(); strings.Contains(body, "/home/bob") {
-		t.Error("klient zobaczył cudze konto")
+		t.Error("customer saw another account")
 	}
 }
 
@@ -308,7 +308,7 @@ func TestAdminCannotUseCustomerPages(t *testing.T) {
 	e := newEnv(t)
 	c := e.login("moon", "admin-haslo-123")
 	if rec := e.do("GET", "/me", c, nil); rec.Code != 403 {
-		t.Errorf("/me jako admin: %d", rec.Code)
+		t.Errorf("/me as admin: %d", rec.Code)
 	}
 }
 
@@ -317,20 +317,20 @@ func TestCSRFRequired(t *testing.T) {
 	c := e.login("moon", "admin-haslo-123")
 	form := url.Values{"name": {"alice"}}
 	if rec := e.do("POST", "/accounts", c, form); rec.Code != 403 {
-		t.Errorf("bez csrf: %d", rec.Code)
+		t.Errorf("without CSRF: %d", rec.Code)
 	}
 	form.Set("csrf", "zly-token")
 	if rec := e.do("POST", "/accounts", c, form); rec.Code != 403 {
-		t.Errorf("zły csrf: %d", rec.Code)
+		t.Errorf("invalid CSRF token: %d", rec.Code)
 	}
 	if e.a.called("create") {
-		t.Error("agent nie powinien być wywołany")
+		t.Error("agent should not be called")
 	}
-	// token z innej sesji nie pasuje
+	// A token from another session does not match.
 	other := e.csrf(e.login("moon", "admin-haslo-123"))
 	form.Set("csrf", other)
 	if rec := e.do("POST", "/accounts", c, form); rec.Code != 403 {
-		t.Errorf("csrf z innej sesji: %d", rec.Code)
+		t.Errorf("CSRF token from another session: %d", rec.Code)
 	}
 }
 
@@ -338,13 +338,13 @@ func TestCrossOriginRejected(t *testing.T) {
 	e := newEnv(t)
 	form := url.Values{"username": {"moon"}, "password": {"admin-haslo-123"}}
 	if rec := e.do("POST", "/login", nil, form, "Origin", "https://evil.example"); rec.Code != 403 {
-		t.Errorf("Origin obcy: %d", rec.Code)
+		t.Errorf("foreign Origin: %d", rec.Code)
 	}
 	if rec := e.do("POST", "/login", nil, form, "Sec-Fetch-Site", "cross-site"); rec.Code != 403 {
 		t.Errorf("Sec-Fetch-Site: %d", rec.Code)
 	}
 	if rec := e.do("POST", "/login", nil, form, "Origin", "http://example.com", "Host", "example.com"); rec.Code != 303 {
-		t.Errorf("ten sam origin: %d", rec.Code)
+		t.Errorf("same origin: %d", rec.Code)
 	}
 }
 
@@ -363,17 +363,17 @@ func TestAdminCreateFlow(t *testing.T) {
 		t.Errorf("%v", e.a.calls)
 	}
 	page := e.do("GET", "/accounts/alice2", c, nil).Body.String()
-	if !strings.Contains(page, "Utworzono konto alice2") || !strings.Contains(page, `value="512M"`) {
-		t.Errorf("strona konta:\n%s", page)
+	if !strings.Contains(page, "Created account alice2") || !strings.Contains(page, `value="512M"`) {
+		t.Errorf("account page:\n%s", page)
 	}
-	// komunikat jest jednorazowy
-	if strings.Contains(e.do("GET", "/accounts/alice2", c, nil).Body.String(), "Utworzono konto") {
-		t.Error("flash powinien zniknąć po wyświetleniu")
+	// The flash message is displayed only once.
+	if strings.Contains(e.do("GET", "/accounts/alice2", c, nil).Body.String(), "Created account") {
+		t.Error("flash message should disappear after being displayed")
 	}
-	// konflikt pokazuje komunikat z agenta
+	// A conflict displays the agent message.
 	e.do("POST", "/accounts", c, url.Values{"csrf": {tok}, "name": {"alice2"}})
-	if !strings.Contains(e.do("GET", "/accounts", c, nil).Body.String(), "konto istnieje") {
-		t.Error("brak komunikatu o konflikcie")
+	if !strings.Contains(e.do("GET", "/accounts", c, nil).Body.String(), "already managed") {
+		t.Error("missing conflict message")
 	}
 }
 
@@ -383,33 +383,33 @@ func TestLimitsPasswordDeleteForms(t *testing.T) {
 	c := e.login("moon", "admin-haslo-123")
 	tok := e.csrf(c)
 
-	// zła waga IO – panel odrzuca przed wywołaniem agenta
+	// Invalid I/O weight: the panel rejects it before calling the agent.
 	e.do("POST", "/accounts/alice/limits", c, url.Values{"csrf": {tok}, "io_weight": {"abc"}})
 	if e.a.called("limits") {
-		t.Error("agent wywołany mimo błędnej wagi IO")
+		t.Error("agent was called despite the invalid I/O weight")
 	}
-	if !strings.Contains(e.do("GET", "/accounts/alice", c, nil).Body.String(), "Waga IO musi być liczbą") {
-		t.Error("brak komunikatu")
+	if !strings.Contains(e.do("GET", "/accounts/alice", c, nil).Body.String(), "I/O weight must be a number") {
+		t.Error("missing validation message")
 	}
 	e.do("POST", "/accounts/alice/limits", c, url.Values{"csrf": {tok}, "memory_max": {"1G"}, "cpu_quota": {"50%"}, "io_weight": {"200"}})
-	if !e.a.called("limits alice RAM 1G · CPU 50% · IO 200") {
+	if !e.a.called("limits alice RAM 1G · CPU 50% · I/O 200") {
 		t.Errorf("%v", e.a.calls)
 	}
 
-	// hasła się różnią => agent nie jest wołany
+	// Mismatched passwords must not call the agent.
 	e.do("POST", "/accounts/alice/password", c, url.Values{"csrf": {tok}, "password": {"Aaaaaaaaaa1"}, "password2": {"Bbbbbbbbbb2"}})
 	if e.a.called("password") {
-		t.Error("niezgodne hasła nie mogą dojść do agenta")
+		t.Error("mismatched passwords must not reach the agent")
 	}
 	e.do("POST", "/accounts/alice/password", c, url.Values{"csrf": {tok}, "password": {"Aaaaaaaaaa1"}, "password2": {"Aaaaaaaaaa1"}})
 	if !e.a.called("password alice Aaaaaaaaaa1") {
 		t.Errorf("%v", e.a.calls)
 	}
 
-	// usuwanie wymaga wpisania nazwy
-	e.do("POST", "/accounts/alice/delete", c, url.Values{"csrf": {tok}, "confirm_name": {"alicja"}})
+	// Deletion requires entering the account name.
+	e.do("POST", "/accounts/alice/delete", c, url.Values{"csrf": {tok}, "confirm_name": {"wrong"}})
 	if e.a.called("delete") {
-		t.Error("usunięto bez poprawnego potwierdzenia")
+		t.Error("account was deleted without the correct confirmation")
 	}
 	rec := e.do("POST", "/accounts/alice/delete", c, url.Values{"csrf": {tok}, "confirm_name": {"alice"}, "purge": {"on"}})
 	if rec.Code != 303 || rec.Header().Get("Location") != "/accounts" || !e.a.called("delete alice purge=yes") {
@@ -425,10 +425,10 @@ func TestCustomerChangesOwnPassword(t *testing.T) {
 
 	e.do("POST", "/me/password", c, url.Values{"csrf": {tok}, "current": {"zle"}, "password": {"Nowe-Haslo-123"}, "password2": {"Nowe-Haslo-123"}})
 	if e.a.called("password") {
-		t.Error("zmiana bez poprawnego aktualnego hasła")
+		t.Error("password changed without the correct current password")
 	}
-	if !strings.Contains(e.do("GET", "/me", c, nil).Body.String(), "Aktualne hasło jest niepoprawne") {
-		t.Error("brak komunikatu")
+	if !strings.Contains(e.do("GET", "/me", c, nil).Body.String(), "The current password is incorrect") {
+		t.Error("missing message")
 	}
 	e.do("POST", "/me/password", c, url.Values{"csrf": {tok}, "current": {"alice-haslo-123"}, "password": {"Nowe-Haslo-123"}, "password2": {"Nowe-Haslo-123"}, "name": {"bob"}})
 	if !e.a.called("password alice Nowe-Haslo-123") || e.a.called("password bob") {
@@ -444,7 +444,7 @@ func TestLogoutInvalidatesSession(t *testing.T) {
 		t.Fatal(rec.Code)
 	}
 	if rec := e.do("GET", "/accounts", c, nil); rec.Code != 303 || rec.Header().Get("Location") != "/login" {
-		t.Errorf("stara sesja nadal działa: %d", rec.Code)
+		t.Errorf("old session is still valid: %d", rec.Code)
 	}
 }
 
@@ -455,19 +455,19 @@ func TestSessionExpiry(t *testing.T) {
 	c := e.login("moon", "admin-haslo-123")
 	now = now.Add(time.Hour)
 	if e.do("GET", "/accounts", c, nil).Code != 200 {
-		t.Fatal("sesja po godzinie powinna działać")
+		t.Fatal("session should remain valid after one hour")
 	}
-	now = now.Add(3 * time.Hour) // bezczynność > 2h
+	now = now.Add(3 * time.Hour) // Inactivity exceeds two hours.
 	if e.do("GET", "/accounts", c, nil).Code != 303 {
-		t.Error("sesja po bezczynności powinna wygasnąć")
+		t.Error("session should expire after inactivity")
 	}
 	c = e.login("moon", "admin-haslo-123")
-	for i := 0; i < 8; i++ { // aktywność co 100 minut, ale bezwzględny limit 12h
+	for i := 0; i < 8; i++ { // Activity every 100 minutes, but the absolute limit is 12 hours.
 		now = now.Add(100 * time.Minute)
 		e.do("GET", "/accounts", c, nil)
 	}
 	if e.do("GET", "/accounts", c, nil).Code != 303 {
-		t.Error("sesja powinna wygasnąć po SessionMax")
+		t.Error("session should expire after SessionMax")
 	}
 }
 
@@ -477,11 +477,11 @@ func TestOutputEscaping(t *testing.T) {
 	c := e.login("moon", "admin-haslo-123")
 	body := e.do("GET", "/accounts", c, nil).Body.String()
 	if strings.Contains(body, "<script>alert") || !strings.Contains(body, "&lt;script&gt;") {
-		t.Errorf("brak escapowania:\n%s", body)
+		t.Errorf("output was not escaped:\n%s", body)
 	}
 }
 
-// ---- kontenery w atrapie ----
+// ---- Container mock methods ----
 
 func (f *fakeAgent) ListContainers(_ context.Context, account string) ([]agent.ContainerInfo, error) {
 	f.rec("list-containers " + account)
@@ -498,16 +498,16 @@ func (f *fakeAgent) GetContainer(_ context.Context, account, name string) (*agen
 	if c, ok := f.containers[account+"/"+name]; ok {
 		return c, nil
 	}
-	return nil, &APIError{Status: 404, Message: "not found: kontener \"" + name + "\""}
+	return nil, &APIError{Status: 404, Message: "not found: container \"" + name + "\""}
 }
 
 func (f *fakeAgent) CreateContainer(_ context.Context, account string, r agent.CreateContainerRequest) (*agent.ContainerInfo, error) {
 	f.rec(fmt.Sprintf("create-container %s %s image=%s start=%v env=%v path=%s cmd=%q interactive=%v", account, r.Name, r.Image, r.Start, r.Env, r.DataPath, r.Command, r.Interactive))
 	if r.Name == "dup" {
-		return nil, &APIError{Status: 409, Message: "conflict: kontener już istnieje"}
+		return nil, &APIError{Status: 409, Message: fmt.Sprintf("conflict: container %q already exists", r.Name)}
 	}
 	if strings.Contains(r.Image, "bad") {
-		return nil, &APIError{Status: 400, Message: "invalid request: niepoprawna nazwa obrazu"}
+		return nil, &APIError{Status: 400, Message: "invalid request: image name invalid"}
 	}
 	c := &agent.ContainerInfo{Container: agent.Container{Name: r.Name, Image: "docker.io/library/" + r.Image, Env: r.Env, DataPath: r.DataPath, CreatedAt: time.Now()}, State: "inactive"}
 	f.containers[account+"/"+r.Name] = c
@@ -532,12 +532,12 @@ func (f *fakeAgent) ContainerLogs(context.Context, string, string, int) (*agent.
 func (f *fakeAgent) DialShell(_ context.Context, account, name string, cols, rows int) (*websocket.Conn, error) {
 	f.rec(fmt.Sprintf("dial-shell %s %s %dx%d", account, name, cols, rows))
 	if f.dial == nil {
-		return nil, &APIError{Status: 409, Message: "conflict: kontener nie działa (stan: inactive)"}
+		return nil, &APIError{Status: 409, Message: "conflict: container is not running (state: inactive)"}
 	}
 	return f.dial(account, name, cols, rows)
 }
 
-// ---- projekty w atrapie (z PRAWDZIWYM parserem compose) ----
+// ---- Project mock methods (using the real Compose parser) ----
 
 func (f *fakeAgent) ListProjects(_ context.Context, account string) ([]agent.ProjectInfo, error) {
 	var out []agent.ProjectInfo
@@ -553,7 +553,7 @@ func (f *fakeAgent) GetProject(_ context.Context, account, name string) (*agent.
 	if p, ok := f.projects[account+"/"+name]; ok {
 		return p, nil
 	}
-	return nil, &APIError{Status: 404, Message: "not found: projekt \"" + name + "\""}
+	return nil, &APIError{Status: 404, Message: "not found: project \"" + name + "\""}
 }
 
 func (f *fakeAgent) buildProject(name, compose string) (*agent.ProjectInfo, error) {
@@ -572,7 +572,7 @@ func (f *fakeAgent) buildProject(name, compose string) (*agent.ProjectInfo, erro
 func (f *fakeAgent) CreateProject(_ context.Context, account string, r agent.CreateProjectRequest) (*agent.ProjectInfo, error) {
 	f.rec(fmt.Sprintf("create-project %s %s start=%v", account, r.Name, r.Start))
 	if _, ok := f.projects[account+"/"+r.Name]; ok {
-		return nil, &APIError{Status: 409, Message: "conflict: projekt już istnieje"}
+		return nil, &APIError{Status: 409, Message: fmt.Sprintf("conflict: project %q already exists", r.Name)}
 	}
 	p, err := f.buildProject(r.Name, r.Compose)
 	if err != nil {

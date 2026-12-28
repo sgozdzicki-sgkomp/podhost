@@ -1,5 +1,5 @@
 #!/bin/sh
-# deb: $1=remove|upgrade|...   rpm: $1=0 (usunięcie) / 1 (aktualizacja)
+# deb: $1=remove|upgrade|...   rpm: $1=0 (remove) / 1 (upgrade)
 set -e
 case "${1:-}" in
   remove|0)

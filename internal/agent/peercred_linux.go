@@ -10,7 +10,8 @@ import (
 
 type peerKey struct{}
 
-// PeerCred to dane procesu po drugiej stronie gniazda (SO_PEERCRED, ustawiane przez jądro).
+// PeerCred contains process credentials for the other end of the socket
+// (SO_PEERCRED, supplied by the kernel).
 type PeerCred struct {
 	UID uint32
 	GID uint32
@@ -22,7 +23,7 @@ func peerFromContext(ctx context.Context) (PeerCred, bool) {
 	return p, ok
 }
 
-// connContext zapisuje dane peera w kontekście połączenia (http.Server.ConnContext).
+// connContext stores peer credentials in the connection context (http.Server.ConnContext).
 func connContext(ctx context.Context, c net.Conn) context.Context {
 	uc, ok := c.(*net.UnixConn)
 	if !ok {

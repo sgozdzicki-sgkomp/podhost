@@ -17,41 +17,41 @@ import (
 	"time"
 )
 
-// Kontenery klienta to rootless Podman uruchamiany przez Quadlet w user managerze
-// systemd tego klienta. Źródłem prawdy jest rejestr agenta (StateDir/containers/<konto>.json);
-// pliki w katalogu domowym klienta są z niego wyprowadzane (przy tworzeniu, starcie i restarcie),
-// więc ręczne zmiany tych plików są nadpisywane:
+// Customer containers use rootless Podman through Quadlet in the systemd user manager.
+// The agent registry (StateDir/containers/<account>.json) is the source
+// of truth; files in the customer's home directory are generated from it on creation, start,
+// and restart, so manual changes to those files are overwritten:
 //
-//	~/.config/containers/systemd/podhost-<nazwa>.container  definicja Quadlet
-//	~/.config/podhost/env/podhost-<nazwa>.env               zmienne środowiskowe (0600)
+//	~/.config/containers/systemd/podhost-<name>.container  Quadlet definition
+//	~/.config/podhost/env/podhost-<name>.env               environment variables (0600)
 
 type Mount struct {
 	Kind    string `json:"kind"`              // "volume" | "bind"
-	Source  string `json:"source"`            // volume: pełna nazwa wolumenu; bind: ścieżka względna w katalogu projektu
-	Target  string `json:"target"`            // ścieżka w kontenerze
-	Options string `json:"options,omitempty"` // podzbiór: ro, z, Z (rozdzielone przecinkami)
+	Source  string `json:"source"`            // volume: full volume name; bind: relative path within the project directory
+	Target  string `json:"target"`            // Path in the container.
+	Options string `json:"options,omitempty"` // Supported subset: ro, z, Z (comma-separated).
 }
 
 type Container struct {
 	Name        string            `json:"name"`
 	Image       string            `json:"image"`
 	Env         map[string]string `json:"env,omitempty"`
-	DataPath    string            `json:"data_path,omitempty"`   // ścieżka w kontenerze na trwały wolumen
-	Command     []string          `json:"command,omitempty"`     // argumenty po nazwie obrazu (zastępują CMD obrazu)
-	Interactive bool              `json:"interactive,omitempty"` // --interactive --tty: powłoka obrazu nie kończy się od razu
+	DataPath    string            `json:"data_path,omitempty"`   // Container path for a persistent volume.
+	Command     []string          `json:"command,omitempty"`     // Arguments after the image name (replace the image's CMD).
+	Interactive bool              `json:"interactive,omitempty"` // --interactive --tty: keep the image shell from exiting immediately.
 	CreatedAt   time.Time         `json:"created_at"`
 
-	// Pola kontenerów z projektu compose.
+	// Fields used by containers created from a Compose project.
 	Project   string   `json:"project,omitempty"`
 	Service   string   `json:"service,omitempty"`
 	Mounts    []Mount  `json:"mounts,omitempty"`
-	DependsOn []string `json:"depends_on,omitempty"` // nazwy kontenerów tego samego projektu
-	Restart   string   `json:"restart,omitempty"`    // no | on-failure | always (domyślnie on-failure)
+	DependsOn []string `json:"depends_on,omitempty"` // Names of containers in the same project.
+	Restart   string   `json:"restart,omitempty"`    // no | on-failure | always (defaults to on-failure).
 	WorkDir   string   `json:"work_dir,omitempty"`
-	User      string   `json:"user,omitempty"` // uid[:gid] lub nazwa[:grupa] z obrazu
+	User      string   `json:"user,omitempty"` // uid[:gid] or name[:group] from the image
 }
 
-// ContainerInfo to kontener wraz ze stanem usługi systemd.
+// ContainerInfo contains a container and its systemd service state.
 type ContainerInfo struct {
 	Container
 	State  string `json:"state"`  // active, activating, deactivating, inactive, failed, missing, unknown
@@ -69,8 +69,8 @@ type CreateContainerRequest struct {
 }
 
 type ContainerLogs struct {
-	Service   string `json:"service"`   // komunikaty usługi systemd (pobieranie obrazu, błędy startu)
-	Container string `json:"container"` // wyjście kontenera (podman logs)
+	Service   string `json:"service"`   // systemd service messages (image pulls and startup errors)
+	Container string `json:"container"` // Container output (podman logs).
 }
 
 var (
@@ -83,18 +83,18 @@ var (
 
 func validateContainerName(n string) error {
 	if !containerNameRe.MatchString(n) {
-		return invalidf("nazwa kontenera %q: dozwolone [a-z][a-z0-9-], 2-31 znaków", n)
+		return invalidf("container name %q: must match [a-z][a-z0-9-] and be 2–31 characters long", n)
 	}
 	return nil
 }
 
-// normalizeImage dopisuje domyślny rejestr (docker.io), bo krótkie nazwy (np. "nginx")
-// wymagałyby interaktywnego wyboru rejestru, którego nie da się zrobić z usługi systemd.
+// normalizeImage adds the default registry (docker.io) because short names such as "nginx"
+// require an interactive registry selection, which cannot be performed by a systemd service.
 func normalizeImage(img string) (string, error) {
 	img = strings.TrimSpace(img)
 	if !imageRe.MatchString(img) || strings.Contains(img, "//") || strings.Contains(img, "..") ||
 		strings.HasSuffix(img, "/") {
-		return "", invalidf("niepoprawna nazwa obrazu %q", img)
+		return "", invalidf("invalid image name %q", img)
 	}
 	first, _, hasSlash := strings.Cut(img, "/")
 	switch {
@@ -109,7 +109,7 @@ func normalizeImage(img string) (string, error) {
 
 func validateDataPath(p string) error {
 	if !dataPathRe.MatchString(p) || path.Clean(p) != p || p == "/" {
-		return invalidf("ścieżka %q: oczekiwano znormalizowanej ścieżki bezwzględnej, np. /var/lib/data", p)
+		return invalidf("path %q: expected a normalized absolute path, e.g. /var/lib/data", p)
 	}
 	return nil
 }
@@ -173,9 +173,9 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// renderQuadlet generuje definicję Quadlet. Wartości przeszły walidację whitelistową lub są
-// kodowane (komenda), więc nie ma w nich znaków, które otwierałyby nowe linie czy sekcje.
-// home jest potrzebny tylko dla zmiennych środowiskowych i bind mountów (ścieżki bezwzględne).
+// renderQuadlet generates a Quadlet definition. Values have passed allowlist validation or
+// have been encoded (commands), so they cannot introduce new lines or sections.
+// home is needed only for environment files and bind mounts (absolute paths).
 func renderQuadlet(c Container, home string) string {
 	var b strings.Builder
 	w := func(f string, a ...any) { fmt.Fprintf(&b, f, a...) }
@@ -228,7 +228,7 @@ func renderQuadlet(c Container, home string) string {
 	if restart == "" {
 		restart = "on-failure"
 	}
-	// Obraz bywa duży: domyślne 90 s na start nie wystarcza na pobranie.
+	// Images can be large, so the default 90-second startup timeout may not allow a pull to finish.
 	w("\n[Service]\nRestart=%s\nTimeoutStartSec=900\n\n[Install]\nWantedBy=default.target\n", restart)
 	return b.String()
 }
@@ -285,27 +285,27 @@ func (s containerStore) save(account string, list []Container) error {
 	return writeFileAtomic(p, append(data, '\n'), 0o600)
 }
 
-// ---------- operacje jako użytkownik ----------
+// ---------- operations as the customer ----------
 //
-// Skrypty dostają ścieżki wyłącznie jako argumenty pozycyjne (nigdy sklejane w tekście),
-// względne do $HOME, zbudowane z zwalidowanych nazw.
+// Scripts receive paths only as positional arguments (never interpolated into text),
+// relative to $HOME and built from validated names.
 
 const (
 	writeRelScript  = `set -e; umask 077; cd "$HOME"; mkdir -p -- "$(dirname -- "$1")"; cat > "$1.tmp"; mv -f -- "$1.tmp" "$1"`
 	removeRelScript = `cd "$HOME"; for f in "$@"; do rm -f -- "$f"; done`
 	mkdirsScript    = `set -e; umask 077; cd "$HOME"; for d in "$@"; do mkdir -p -- "$d"; done`
 	rmTreeScript    = `cd "$HOME"; rm -rf -- "$1"`
-	// Sprawdza, że katalogi bind mountów po rozwinięciu dowiązań nadal leżą w katalogu projektu.
-	// To obrona warstwowa, nie granica bezpieczeństwa: między sprawdzeniem a startem użytkownik
-	// mógłby podmienić dowiązanie. Prawdziwą granicą są uprawnienia UID klienta.
-	checkBindsScript = `set -e; cd "$HOME"; base=$(realpath -m -- "$1"); shift; for d in "$@"; do r=$(realpath -m -- "$d"); case "$r" in "$base"|"$base"/*) ;; *) echo "bind mount $d wskazuje poza katalog projektu" >&2; exit 3;; esac; done`
+	// Verify that bind mount directories still resolve within the project directory.
+	// This is defense in depth, not a security boundary: the customer could replace a symlink
+	// between this check and startup. The actual boundary is the customer's UID permissions.
+	checkBindsScript = `set -e; cd "$HOME"; base=$(realpath -m -- "$1"); shift; for d in "$@"; do r=$(realpath -m -- "$d"); case "$r" in "$base"|"$base"/*) ;; *) echo "bind mount $d points outside the project directory" >&2; exit 3;; esac; done`
 )
 
 func (m *Manager) cred(acc *Account) Cred {
 	return Cred{Name: acc.Name, UID: uint32(acc.UID), GID: uint32(acc.GID), Home: acc.Home}
 }
 
-// userCmd uruchamia polecenie jako użytkownik konta.
+// userCmd runs a command as the account user.
 func (m *Manager) userCmd(ctx context.Context, acc *Account, stdin, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -327,8 +327,8 @@ func (m *Manager) mkdirs(ctx context.Context, acc *Account, rels ...string) erro
 	return err
 }
 
-// ensureUserManager startuje user@UID.service (idempotentnie), bo po świeżym enable-linger
-// może jeszcze nie działać, a bez niego nie ma /run/user/UID ani magistrali D-Bus.
+// ensureUserManager starts user@UID.service (idempotently). It may not yet be running after
+// enable-linger is first enabled; without it, /run/user/UID and the D-Bus session bus are absent.
 func (m *Manager) ensureUserManager(ctx context.Context, uid int) error {
 	if _, err := m.cmd(ctx, "systemctl", "start", fmt.Sprintf("user@%d.service", uid)); err != nil {
 		return fmt.Errorf("start user@%d.service: %w", uid, err)
@@ -336,7 +336,7 @@ func (m *Manager) ensureUserManager(ctx context.Context, uid int) error {
 	return nil
 }
 
-// lockAccount serializuje operacje na kontenerach jednego konta (bez blokowania innych kont).
+// lockAccount serializes container operations for one account without blocking other accounts.
 func (m *Manager) lockAccount(account string) func() {
 	v, _ := m.cLocks.LoadOrStore(account, &sync.Mutex{})
 	mu := v.(*sync.Mutex)
@@ -372,30 +372,30 @@ func needsHome(c Container) bool {
 	return false
 }
 
-// writeContainerFiles zapisuje (jako użytkownik) definicję Quadlet i plik zmiennych.
+// writeContainerFiles writes the Quadlet definition and environment file as the customer.
 func (m *Manager) writeContainerFiles(ctx context.Context, acc *Account, c Container) error {
 	if needsHome(c) && !safeHomeRe.MatchString(acc.Home) {
-		return invalidf("katalog domowy konta (%q) zawiera znaki, z którymi zmienne środowiskowe i bind mounty nie działają", acc.Home)
+		return invalidf("account home directory (%q) contains characters that are not supported in environment files or bind mounts", acc.Home)
 	}
 	if len(c.Env) > 0 {
 		if err := m.writeRel(ctx, acc, envFileRel(c.Name), renderEnvFile(c.Env)); err != nil {
-			return fmt.Errorf("zapis zmiennych środowiskowych: %w", err)
+			return fmt.Errorf("writing environment variables: %w", err)
 		}
 	} else if err := m.removeRel(ctx, acc, envFileRel(c.Name)); err != nil {
-		return fmt.Errorf("usuwanie zmiennych środowiskowych: %w", err)
+		return fmt.Errorf("removing environment variables: %w", err)
 	}
 	if c.Project != "" {
 		if err := m.writeRel(ctx, acc, quadletDir+"/"+networkFile(c.Project), renderNetwork(c.Project)); err != nil {
-			return fmt.Errorf("zapis definicji sieci: %w", err)
+			return fmt.Errorf("writing network definition: %w", err)
 		}
 	}
 	if err := m.writeRel(ctx, acc, unitFileRel(c.Name), renderQuadlet(c, acc.Home)); err != nil {
-		return fmt.Errorf("zapis definicji kontenera: %w", err)
+		return fmt.Errorf("writing container definition: %w", err)
 	}
 	return nil
 }
 
-// reloadVerify przeładowuje user managera i sprawdza, że Quadlet wygenerował wszystkie usługi.
+// reloadVerify reloads the user manager and verifies that Quadlet generated all services.
 func (m *Manager) reloadVerify(ctx context.Context, acc *Account, services ...string) error {
 	if _, err := m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload"); err != nil {
 		return fmt.Errorf("daemon-reload: %w", err)
@@ -407,13 +407,13 @@ func (m *Manager) reloadVerify(ctx context.Context, acc *Account, services ...st
 	}
 	for _, block := range strings.Split(strings.TrimSpace(out), "\n\n") {
 		if !strings.Contains(block, "LoadState=loaded") {
-			return invalidf("Quadlet odrzucił definicję (sprawdź obraz i ustawienia)")
+			return invalidf("Quadlet rejected the definition (check the image and settings)")
 		}
 	}
 	return nil
 }
 
-// checkBinds weryfikuje bind mounty projektu (patrz checkBindsScript).
+// checkBinds validates project bind mounts (see checkBindsScript).
 func (m *Manager) checkBinds(ctx context.Context, acc *Account, project string, cs ...Container) error {
 	var dirs []string
 	for _, c := range cs {
@@ -432,16 +432,16 @@ func (m *Manager) checkBinds(ctx context.Context, acc *Account, project string, 
 		if errors.As(err, &ce) && ce.ExitCode == 3 {
 			return invalidf("%s", ce.Stderr)
 		}
-		return fmt.Errorf("sprawdzanie bind mountów: %w", err)
+		return fmt.Errorf("checking bind mounts: %w", err)
 	}
 	return nil
 }
 
-// installUnit zapisuje pliki kontenera, przeładowuje user managera i weryfikuje usługę.
+// installUnit writes the container files, reloads the user manager, and verifies the service.
 func (m *Manager) installUnit(ctx context.Context, acc *Account, c Container) error {
 	if c.Project != "" {
 		if err := m.mkdirs(ctx, acc, bindDirs(c)...); err != nil {
-			return fmt.Errorf("tworzenie katalogów projektu: %w", err)
+			return fmt.Errorf("creating project directories: %w", err)
 		}
 		if err := m.checkBinds(ctx, acc, c.Project, c); err != nil {
 			return err
@@ -470,7 +470,7 @@ func bindDirs(c Container) []string {
 
 func (m *Manager) removeUnit(ctx context.Context, acc *Account, name string) error {
 	if err := m.removeRel(ctx, acc, unitFileRel(name), envFileRel(name)); err != nil {
-		return fmt.Errorf("usuwanie definicji kontenera: %w", err)
+		return fmt.Errorf("removing container definition: %w", err)
 	}
 	if _, err := m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload"); err != nil {
 		return fmt.Errorf("daemon-reload: %w", err)
@@ -493,10 +493,10 @@ func (m *Manager) CreateContainer(ctx context.Context, account string, req Creat
 		return nil, err
 	}
 	if len(list) >= m.cfg.MaxContainers {
-		return nil, conflictf("osiągnięto limit kontenerów (%d)", m.cfg.MaxContainers)
+		return nil, conflictf("container limit reached (%d)", m.cfg.MaxContainers)
 	}
 	if findContainer(list, c.Name) >= 0 {
-		return nil, conflictf("kontener %q już istnieje", c.Name)
+		return nil, conflictf("container %q already exists", c.Name)
 	}
 	c.CreatedAt = m.now().UTC()
 
@@ -512,7 +512,7 @@ func (m *Manager) CreateContainer(ctx context.Context, account string, req Creat
 	}
 	if req.Start {
 		if _, err := m.userCmd(ctx, acc, "", "systemctl", "--user", "start", "--no-block", unitService(c.Name)); err != nil {
-			log.Printf("kontener %s/%s utworzony, ale start nie powiódł się: %v", account, c.Name, err)
+			log.Printf("container %s/%s created, but startup failed: %v", account, c.Name, err)
 		}
 	}
 	return m.containerInfo(ctx, acc, c), nil
@@ -562,7 +562,7 @@ func (m *Manager) findOwned(account, name string) (*Account, Container, error) {
 	}
 	i := findContainer(list, name)
 	if i < 0 {
-		return nil, Container{}, fmt.Errorf("%w: kontener %q", ErrNotFound, name)
+		return nil, Container{}, fmt.Errorf("%w: container %q", ErrNotFound, name)
 	}
 	return acc, list[i], nil
 }
@@ -574,8 +574,8 @@ func (m *Manager) containerInfo(ctx context.Context, acc *Account, c Container) 
 
 type unitState struct{ state, detail string }
 
-// unitStates pyta user managera o stan usług jednym wywołaniem. Gdy się nie da
-// (np. user manager nie działa), zwraca "unknown" zamiast błędu: lista ma się wyświetlić.
+// unitStates queries the user manager for all service states in one call. If that fails
+// (for example, because the user manager is not running), it returns "unknown" so the list can render.
 func (m *Manager) unitStates(ctx context.Context, acc *Account, list []Container) map[string]unitState {
 	res := map[string]unitState{}
 	unknown := unitState{"unknown", ""}
@@ -605,7 +605,7 @@ func (m *Manager) unitStates(ctx context.Context, acc *Account, list []Container
 			continue
 		}
 		if kv["LoadState"] == "not-found" {
-			res[id] = unitState{"missing", "brak definicji"}
+			res[id] = unitState{"missing", "definition missing"}
 			continue
 		}
 		detail := kv["SubState"]
@@ -617,11 +617,11 @@ func (m *Manager) unitStates(ctx context.Context, acc *Account, list []Container
 	return res
 }
 
-// ContainerAction wykonuje start, stop lub restart. Start i restart najpierw odtwarzają
-// pliki z rejestru, więc ręczne zmiany użytkownika w nich nie mają wpływu.
+// ContainerAction starts, stops, or restarts a container. Start and restart first regenerate
+// files from the registry, so manual edits by the customer have no effect.
 func (m *Manager) ContainerAction(ctx context.Context, account, name, action string) error {
 	if action != "start" && action != "stop" && action != "restart" {
-		return invalidf("nieznana akcja %q", action)
+		return invalidf("unknown action %q", action)
 	}
 	defer m.lockAccount(account)()
 	acc, c, err := m.findOwned(account, name)
@@ -646,8 +646,8 @@ func (m *Manager) ContainerAction(ctx context.Context, account, name, action str
 	return nil
 }
 
-// DeleteContainer zatrzymuje kontener i usuwa jego definicję. Dane z wolumenu zostają,
-// chyba że purgeData=true. Kontenery z projektu compose usuwa się razem z projektem.
+// DeleteContainer stops the container and removes its definition. Volume data is kept unless
+// purgeData is true. Containers from a Compose project must be removed with the project.
 func (m *Manager) DeleteContainer(ctx context.Context, account, name string, purgeData bool) error {
 	defer m.lockAccount(account)()
 	acc, c, err := m.findOwned(account, name)
@@ -655,7 +655,7 @@ func (m *Manager) DeleteContainer(ctx context.Context, account, name string, pur
 		return err
 	}
 	if c.Project != "" {
-		return conflictf("kontener należy do projektu %q; usuń cały projekt albo zmień jego plik compose", c.Project)
+		return conflictf("container belongs to project %q; delete the entire project or edit its Compose file", c.Project)
 	}
 	if err := m.ensureUserManager(ctx, acc.UID); err != nil {
 		log.Printf("delete %s/%s: %v", account, name, err)
@@ -669,7 +669,7 @@ func (m *Manager) DeleteContainer(ctx context.Context, account, name string, pur
 	_, _ = m.userCmd(ctx, acc, "", "systemctl", "--user", "reset-failed", unitService(name))
 	if purgeData {
 		if _, err := m.userCmd(ctx, acc, "", "podman", "volume", "rm", "--force", volumeName(name)); err != nil {
-			log.Printf("delete %s/%s: usuwanie wolumenu: %v", account, name, err)
+			log.Printf("delete %s/%s: removing volume: %v", account, name, err)
 		}
 	}
 	list, err := m.containers.load(account)
@@ -691,9 +691,9 @@ func tail(s string) string {
 	return s
 }
 
-// ContainerLogs zwraca dwie części: komunikaty usługi (z dziennika, czytanego jako root
-// z filtrem po UID i jednostce) oraz wyjście kontenera (podman logs, jako użytkownik).
-// Każda część jest "best effort": brak jednej nie przeszkadza drugiej.
+// ContainerLogs returns service messages (from the journal, read as root and filtered by UID
+// and unit) and container output (podman logs, run as the customer). Each is best-effort:
+// failure to retrieve one does not prevent returning the other.
 func (m *Manager) ContainerLogs(ctx context.Context, account, name string, lines int) (*ContainerLogs, error) {
 	acc, _, err := m.findOwned(account, name)
 	if err != nil {
@@ -724,8 +724,8 @@ func podmanShellArgv(container string) []string {
 	}
 }
 
-// OpenShell uruchamia `podman exec -it` w kontenerze klienta, na PTY, jako ten klient.
-// Zwraca sesję i funkcję zwalniającą miejsce w limicie terminali.
+// OpenShell runs `podman exec -it` in the customer's container on a PTY, as that customer.
+// Returns a session and a function that releases its terminal-limit slot.
 func (m *Manager) OpenShell(ctx context.Context, account, name string, cols, rows uint16) (*ptySession, func(), error) {
 	acc, _, err := m.findOwned(account, name)
 	if err != nil {
@@ -734,13 +734,13 @@ func (m *Manager) OpenShell(ctx context.Context, account, name string, cols, row
 	c := m.cred(acc)
 	st := m.unitStates(ctx, acc, []Container{{Name: name}})[unitService(name)]
 	if st.state != "active" {
-		return nil, nil, conflictf("kontener nie działa (stan: %s)", st.state)
+		return nil, nil, conflictf("container is not running (state: %s)", st.state)
 	}
 
 	m.shellMu.Lock()
 	if m.shells[account] >= m.cfg.MaxShells {
 		m.shellMu.Unlock()
-		return nil, nil, conflictf("zbyt wiele otwartych terminali (limit %d)", m.cfg.MaxShells)
+		return nil, nil, conflictf("too many open terminals (limit %d)", m.cfg.MaxShells)
 	}
 	m.shells[account]++
 	m.shellMu.Unlock()
@@ -766,7 +766,7 @@ func (m *Manager) OpenShell(ctx context.Context, account, name string, cols, row
 	p, err := m.spawn(&c, argv, env, cols, rows)
 	if err != nil {
 		release()
-		return nil, nil, fmt.Errorf("uruchomienie terminala: %w", err)
+		return nil, nil, fmt.Errorf("starting terminal: %w", err)
 	}
 	return p, release, nil
 }

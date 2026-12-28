@@ -26,7 +26,7 @@ func TestNormalizeImage(t *testing.T) {
 	}
 	for _, in := range []string{"", "-x", "a b", "nginx\nExec=/bin/sh", "a//b", "a/../b", "nginx/", "img;rm", `img"`, "img%n", "img$x"} {
 		if _, err := normalizeImage(in); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%q: oczekiwano ErrInvalid, jest %v", in, err)
+			t.Errorf("%q: expected ErrInvalid, got %v", in, err)
 		}
 	}
 }
@@ -60,7 +60,7 @@ func TestValidateContainer(t *testing.T) {
 	}
 	for i, r := range bad {
 		if _, err := validateContainer(r); !errors.Is(err, ErrInvalid) {
-			t.Errorf("#%d %+v: oczekiwano ErrInvalid, jest %v", i, r, err)
+			t.Errorf("#%d %+v: expected ErrInvalid, got %v", i, r, err)
 		}
 	}
 	many := map[string]string{}
@@ -68,7 +68,7 @@ func TestValidateContainer(t *testing.T) {
 		many["K"+strconv.Itoa(i)] = "x"
 	}
 	if _, err := validateContainer(CreateContainerRequest{Name: "web", Image: "nginx", Env: many}); !errors.Is(err, ErrInvalid) {
-		t.Errorf("za dużo zmiennych: %v", err)
+		t.Errorf("too many environment variables: %v", err)
 	}
 }
 
@@ -102,7 +102,7 @@ WantedBy=default.target
 	plain := renderQuadlet(Container{Name: "x1", Image: "a/b"}, "/home/alice")
 	for _, absent := range []string{"Volume=", "EnvironmentFile=", "Exec=", "PodmanArgs=", "Network="} {
 		if strings.Contains(plain, absent) {
-			t.Errorf("prosty kontener nie powinien mieć %s:\n%s", absent, plain)
+			t.Errorf("simple container should not have %s:\n%s", absent, plain)
 		}
 	}
 	if got := renderEnvFile(c.Env); got != "A=1\nB=2\n" {
@@ -132,20 +132,20 @@ func TestCreateContainer(t *testing.T) {
 	if info.Image != "docker.io/library/nginx:alpine" || info.State != "active" {
 		t.Fatalf("%+v", info)
 	}
-	// plik zapisany JAKO UŻYTKOWNIK (uid 10000), nie jako root
+	// File written as the customer (UID 10000), not as root.
 	content, ok := fr.units["podhost-web.container"]
 	if !ok || !strings.Contains(content, "Image=docker.io/library/nginx:alpine") || !strings.Contains(content, "EnvironmentFile=") {
 		t.Fatalf("unit: %q", content)
 	}
 	if strings.Contains(content, "MODE=prod") {
-		t.Error("wartości zmiennych nie mogą trafiać do pliku unitu (czytelnego, bez trybu 0600)")
+		t.Error("environment variable values must not be written to the unit file (which is not mode 0600)")
 	}
 	if fr.units["podhost-web.env"] != "MODE=prod\n" {
-		t.Errorf("plik zmiennych: %q", fr.units["podhost-web.env"])
+		t.Errorf("environment file: %q", fr.units["podhost-web.env"])
 	}
 	for _, c := range fr.calls {
 		if strings.HasPrefix(c, "systemctl --user") || strings.HasPrefix(c, "sh -c") || strings.HasPrefix(c, "podman") {
-			t.Errorf("polecenie użytkownika wykonane bez RunAs (jako root): %q", c)
+			t.Errorf("customer command ran without RunAs (as root): %q", c)
 		}
 	}
 	for _, want := range []string{
@@ -156,20 +156,20 @@ func TestCreateContainer(t *testing.T) {
 		"as:10000 systemctl --user start --no-block podhost-web.service",
 	} {
 		if !fr.has(want) {
-			t.Errorf("brak wywołania %q w %v", want, fr.calls)
+			t.Errorf("call %q missing from %v", want, fr.calls)
 		}
 	}
 	if !(fr.index("systemctl start user@") < fr.index("as:10000 sh -c") && fr.index("as:10000 sh -c") < fr.index("as:10000 systemctl --user start")) {
-		t.Errorf("zła kolejność: %v", fr.calls)
+		t.Errorf("incorrect order: %v", fr.calls)
 	}
 	// rejestr
 	list, _ := m.ListContainers(ctx, "alice")
 	if len(list) != 1 || list[0].Name != "web" || list[0].State != "active" {
 		t.Fatalf("%+v", list)
 	}
-	// duplikat
+	// Duplicate.
 	if _, err := m.CreateContainer(ctx, "alice", CreateContainerRequest{Name: "web", Image: "nginx"}); !errors.Is(err, ErrConflict) {
-		t.Errorf("duplikat: %v", err)
+		t.Errorf("duplicate: %v", err)
 	}
 }
 
@@ -180,7 +180,7 @@ func TestCreateContainerWithoutStart(t *testing.T) {
 		t.Fatalf("%+v %v", info, err)
 	}
 	if fr.has("as:10000 systemctl --user start") {
-		t.Error("nie powinno startować")
+		t.Error("should not start")
 	}
 }
 
@@ -189,13 +189,13 @@ func TestCreateContainerQuadletRejects(t *testing.T) {
 	fr.quadletRejects = true
 	_, err := m.CreateContainer(context.Background(), "alice", CreateContainerRequest{Name: "web", Image: "nginx"})
 	if !errors.Is(err, ErrInvalid) {
-		t.Fatalf("oczekiwano ErrInvalid, jest %v", err)
+		t.Fatalf("expected ErrInvalid, got %v", err)
 	}
 	if _, ok := fr.units["podhost-web.container"]; ok {
-		t.Error("odrzucony plik powinien zostać usunięty")
+		t.Error("rejected file should have been removed")
 	}
 	if list, _ := m.ListContainers(context.Background(), "alice"); len(list) != 0 {
-		t.Errorf("rejestr nie powinien zawierać kontenera: %+v", list)
+		t.Errorf("registry should not contain the container: %+v", list)
 	}
 }
 
@@ -209,7 +209,7 @@ func TestContainerLimit(t *testing.T) {
 		}
 	}
 	if _, err := m.CreateContainer(ctx, "alice", CreateContainerRequest{Name: "c3", Image: "alpine"}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("oczekiwano ErrConflict (limit), jest %v", err)
+		t.Fatalf("expected ErrConflict (limit), got %v", err)
 	}
 }
 
@@ -221,9 +221,9 @@ func TestContainerIsolationBetweenAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	fr.calls = nil
-	// bob nie widzi i nie rusza kontenera alice
+	// Bob must not see or control Alice's containers.
 	if list, _ := m.ListContainers(ctx, "bob"); len(list) != 0 {
-		t.Errorf("bob widzi cudze kontenery: %+v", list)
+		t.Errorf("bob can see another account's containers: %+v", list)
 	}
 	if _, err := m.GetContainer(ctx, "bob", "web"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("get: %v", err)
@@ -241,12 +241,12 @@ func TestContainerIsolationBetweenAccounts(t *testing.T) {
 	}
 	for _, c := range fr.calls {
 		if strings.HasPrefix(c, "as:") {
-			t.Errorf("żadne polecenie nie powinno zostać wykonane: %q", c)
+			t.Errorf("no commands should have been run: %q", c)
 		}
 	}
-	// konto bez rekordu w agencie (np. root/admin) nie może mieć kontenerów
+	// An account without an agent record (for example root/admin) cannot have containers.
 	if _, err := m.CreateContainer(ctx, "moon", CreateContainerRequest{Name: "x1", Image: "alpine"}); !errors.Is(err, ErrNotFound) {
-		t.Errorf("konto niezarządzane: %v", err)
+		t.Errorf("unmanaged account: %v", err)
 	}
 }
 
@@ -255,13 +255,13 @@ func TestContainerActions(t *testing.T) {
 	ctx := context.Background()
 	m.CreateContainer(ctx, "alice", CreateContainerRequest{Name: "web", Image: "nginx", Start: true})
 
-	// zmiana ręczna pliku przez użytkownika jest cofana przy restarcie
+	// A manual file change by the user is reverted on restart.
 	fr.units["podhost-web.container"] = "[Container]\nImage=evil\n"
 	if err := m.ContainerAction(ctx, "alice", "web", "restart"); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(fr.units["podhost-web.container"], "evil") {
-		t.Error("plik powinien zostać odtworzony z rejestru")
+		t.Error("file should have been regenerated from the registry")
 	}
 	if !fr.has("as:10000 systemctl --user restart --no-block podhost-web.service") {
 		t.Errorf("%v", fr.calls)
@@ -273,7 +273,7 @@ func TestContainerActions(t *testing.T) {
 		t.Errorf("po stop: %+v", info)
 	}
 	if err := m.ContainerAction(ctx, "alice", "web", "rm -rf"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("nieznana akcja: %v", err)
+		t.Errorf("unknown action: %v", err)
 	}
 }
 
@@ -286,10 +286,10 @@ func TestDeleteContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := fr.units["podhost-web.container"]; ok {
-		t.Error("plik unitu powinien zniknąć")
+		t.Error("unit file should have been removed")
 	}
 	if fr.has("as:10000 podman volume rm") {
-		t.Error("bez purge dane zostają")
+		t.Error("data should be kept without purge")
 	}
 	if list, _ := m.ListContainers(ctx, "alice"); len(list) != 0 {
 		t.Errorf("%+v", list)
@@ -299,7 +299,7 @@ func TestDeleteContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !fr.has("as:10000 podman volume rm --force podhost-web-data") {
-		t.Errorf("brak usunięcia wolumenu: %v", fr.calls)
+		t.Errorf("volume was not removed: %v", fr.calls)
 	}
 }
 
@@ -312,7 +312,7 @@ func TestDeleteAccountRemovesContainerRegistry(t *testing.T) {
 	}
 	list, err := m.containers.load("alice")
 	if err != nil || len(list) != 0 {
-		t.Errorf("rejestr kontenerów po usunięciu konta: %+v %v", list, err)
+		t.Errorf("container registry after account deletion: %+v %v", list, err)
 	}
 }
 
@@ -323,7 +323,7 @@ func TestUnitStatesUnknownWhenManagerDown(t *testing.T) {
 	fr.failOn = "as:10000 systemctl --user show"
 	list, err := m.ListContainers(ctx, "alice")
 	if err != nil || len(list) != 1 || list[0].State != "unknown" {
-		t.Fatalf("lista ma się wyświetlić mimo błędu: %+v %v", list, err)
+		t.Fatalf("list should be rendered despite the error: %+v %v", list, err)
 	}
 }
 
@@ -341,7 +341,7 @@ func TestContainerLogs(t *testing.T) {
 	if !fr.has("as:10000 podman logs --tail 50 podhost-web") {
 		t.Errorf("%v", fr.calls)
 	}
-	// zakres linii poza dozwolonym wraca do domyślnych 100
+	// An out-of-range line count falls back to the default of 100.
 	fr.calls = nil
 	m.ContainerLogs(ctx, "alice", "web", 99999)
 	if !fr.has("journalctl _SYSTEMD_USER_UNIT=podhost-web.service _UID=10000 -n 100") {

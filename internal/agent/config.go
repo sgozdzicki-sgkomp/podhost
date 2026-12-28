@@ -7,28 +7,28 @@ import (
 	"time"
 )
 
-// maxSubID to największy dozwolony koniec zakresu (UID 4294967295 jest nieprawidłowy).
+// maxSubID is the largest allowed end of a range (UID 4294967295 is invalid).
 const maxSubID = uint64(1<<32 - 1)
 
-// Config opisuje politykę agenta. Wartości domyślne pasują do typowej instalacji.
+// Config describes agent policy. Defaults are suitable for a typical installation.
 type Config struct {
-	// Zakres UID, którymi agent może zarządzać. Konta spoza zakresu są ignorowane
-	// (nie da się ich utworzyć, przejąć ani usunąć).
+	// UID range managed by the agent. Accounts outside this range are ignored
+	// and cannot be created, adopted, or deleted.
 	UIDMin, UIDMax uint32
 
 	// Deterministyczne zakresy subuid/subgid: start = SubIDBase + (uid-UIDMin)*SubIDCount.
-	// SubIDBase musi leżeć powyżej UIDMax, żeby zakresy nie nachodziły na prawdziwe UID-y.
+	// SubIDBase must be greater than UIDMax so ranges do not overlap real UIDs.
 	SubIDBase, SubIDCount uint32
 
-	MaxContainers int           // limit kontenerów na konto
-	MaxShells     int           // limit jednocześnie otwartych terminali na konto
-	ShellIdle     time.Duration // zamknij terminal po tylu bezczynności
-	ShellMax      time.Duration // bezwzględny czas życia terminala
+	MaxContainers int           // Maximum containers per account.
+	MaxShells     int           // Maximum concurrently open terminals per account.
+	ShellIdle     time.Duration // Close a terminal after this much inactivity.
+	ShellMax      time.Duration // Maximum terminal session duration.
 
-	AdminGroup   string // członkowie tej grupy logują się do panelu jako administratorzy
-	HomeBase     string // gdzie tworzyć katalogi domowe kont lokalnych
-	DefaultShell string // powłoka nowych kont lokalnych
-	StateDir     string // rejestr kont zarządzanych przez agenta (tylko root)
+	AdminGroup   string // Members of this group sign in as administrators.
+	HomeBase     string // Base directory for local account home directories.
+	DefaultShell string // Default shell for new local accounts.
+	StateDir     string // Registry of agent-managed accounts (root only).
 	SubUIDFile   string
 	SubGIDFile   string
 }
@@ -52,7 +52,7 @@ func DefaultConfig() Config {
 	}
 }
 
-// ConfigFromEnv nakłada zmienne PODHOST_* na wartości domyślne.
+// ConfigFromEnv applies PODHOST_* environment variables to the default configuration.
 func ConfigFromEnv(get func(string) string) (Config, error) {
 	c := DefaultConfig()
 	for _, f := range []struct {
@@ -121,27 +121,27 @@ func ConfigFromEnv(get func(string) string) (Config, error) {
 func (c Config) Validate() error {
 	switch {
 	case c.UIDMin < 1000:
-		return fmt.Errorf("UID_MIN (%d) musi być >= 1000", c.UIDMin)
+		return fmt.Errorf("UID_MIN (%d) must be >= 1000", c.UIDMin)
 	case c.UIDMax < c.UIDMin:
-		return fmt.Errorf("UID_MAX (%d) < UID_MIN (%d)", c.UIDMax, c.UIDMin)
+		return fmt.Errorf("UID_MAX (%d) is less than UID_MIN (%d)", c.UIDMax, c.UIDMin)
 	case c.SubIDCount < 65536:
-		return fmt.Errorf("SUBID_COUNT (%d) musi być >= 65536", c.SubIDCount)
+		return fmt.Errorf("SUBID_COUNT (%d) must be >= 65536", c.SubIDCount)
 	case c.SubIDBase <= c.UIDMax:
-		return fmt.Errorf("SUBID_BASE (%d) musi być > UID_MAX (%d)", c.SubIDBase, c.UIDMax)
+		return fmt.Errorf("SUBID_BASE (%d) must be > UID_MAX (%d)", c.SubIDBase, c.UIDMax)
 	case c.MaxContainers < 1 || c.MaxContainers > 1000:
-		return fmt.Errorf("MAX_CONTAINERS (%d) poza zakresem 1-1000", c.MaxContainers)
+		return fmt.Errorf("MAX_CONTAINERS (%d) is outside the range 1–1000", c.MaxContainers)
 	case c.MaxShells < 1 || c.MaxShells > 100:
-		return fmt.Errorf("MAX_SHELLS (%d) poza zakresem 1-100", c.MaxShells)
+		return fmt.Errorf("MAX_SHELLS (%d) is outside the range 1–100", c.MaxShells)
 	case c.ShellIdle <= 0 || c.ShellMax <= 0:
-		return fmt.Errorf("SHELL_IDLE i SHELL_MAX muszą być dodatnie")
+		return fmt.Errorf("SHELL_IDLE and SHELL_MAX must be positive")
 	case !loginNameRe.MatchString(c.AdminGroup):
-		return fmt.Errorf("ADMIN_GROUP %q: niepoprawna nazwa grupy", c.AdminGroup)
+		return fmt.Errorf("ADMIN_GROUP %q: invalid group name", c.AdminGroup)
 	case !filepath.IsAbs(c.HomeBase), !filepath.IsAbs(c.DefaultShell), !filepath.IsAbs(c.StateDir):
-		return fmt.Errorf("HOME_BASE, DEFAULT_SHELL i AGENT_STATE muszą być ścieżkami bezwzględnymi")
+		return fmt.Errorf("HOME_BASE, DEFAULT_SHELL, and AGENT_STATE must be absolute paths")
 	}
 	n := uint64(c.UIDMax-c.UIDMin) + 1
 	if end := uint64(c.SubIDBase) + n*uint64(c.SubIDCount); end > maxSubID {
-		return fmt.Errorf("zakres subuid wychodzi poza 2^32 (koniec=%d); zmniejsz zakres UID albo SUBID_BASE", end)
+		return fmt.Errorf("subuid range exceeds 2^32 (end=%d); reduce the UID range or SUBID_BASE", end)
 	}
 	return nil
 }

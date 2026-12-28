@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
 #
-# Środowisko WYŁĄCZNIE do budowania paczek deb/rpm. Nic z tego obrazu nie trafia
-# na serwery docelowe.
+# Build-only environment for deb/rpm packages. Nothing from this image is
+# installed on target servers.
 ARG GO_VERSION=1.23
 FROM golang:${GO_VERSION}-bookworm
 
-# nfpm buduje deb i rpm z jednego opisu (packaging/nfpm.yaml), bez rpmbuild
-# i dpkg-buildpackage. Zmień wersję przez --build-arg NFPM_VERSION=...
+# nfpm builds deb and rpm packages from one manifest (packaging/nfpm.yaml),
+# without rpmbuild or dpkg-buildpackage. Set its version with --build-arg NFPM_VERSION=...
 ARG NFPM_VERSION=2.41.0
 
 RUN apt-get update \

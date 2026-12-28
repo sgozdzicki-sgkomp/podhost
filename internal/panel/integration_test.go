@@ -6,13 +6,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
-// sysRunner udaje polecenia systemowe potrzebne do logowania.
+// sysRunner simulates the system commands needed for sign-in.
 type sysRunner struct{}
 
 func (s sysRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
@@ -39,8 +40,11 @@ func (sysRunner) RunInput(_ context.Context, stdin, name string, args ...string)
 	return "", notFound
 }
 
-// Prawdziwy agent (SO_PEERCRED!) na prawdziwym gnieździe unixowym + prawdziwy Client panelu.
+// Real agent (SO_PEERCRED), Unix socket, and panel Client.
 func TestClientAgainstRealAgentSocket(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("agent peer credential checks require Linux")
+	}
 	dir := t.TempDir()
 	cfg := agent.DefaultConfig()
 	cfg.StateDir = filepath.Join(dir, "state")
@@ -59,7 +63,7 @@ func TestClientAgainstRealAgentSocket(t *testing.T) {
 	okSock := filepath.Join(dir, "ok.sock")
 	serve(okSock, uint32(os.Getuid()))
 	deniedSock := filepath.Join(dir, "denied.sock")
-	serve(deniedSock, uint32(os.Getuid())+4242) // nasz UID nie jest na liście
+	serve(deniedSock, uint32(os.Getuid())+4242) // Our UID is not on the allowlist.
 
 	ctx := context.Background()
 	c := NewClient(okSock)
@@ -72,7 +76,7 @@ func TestClientAgainstRealAgentSocket(t *testing.T) {
 	}
 	var ae *APIError
 	if _, err := c.Authenticate(ctx, "moon", "zle-haslo"); !errors.As(err, &ae) || ae.Status != 401 {
-		t.Fatalf("oczekiwano 401, jest %v", err)
+		t.Fatalf("expected 401, got %v", err)
 	}
 	list, err := c.List(ctx)
 	if err != nil || len(list) != 0 {
@@ -82,15 +86,15 @@ func TestClientAgainstRealAgentSocket(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 
-	// SO_PEERCRED: proces spoza listy dostaje 403 – także na /healthz i /v1/auth
+	// SO_PEERCRED: a process outside the allowlist gets 403, including on /healthz and /v1/auth.
 	d := NewClient(deniedSock)
 	if err := d.Healthy(ctx); !errors.As(err, &ae) || ae.Status != 403 {
-		t.Fatalf("oczekiwano 403, jest %v", err)
+		t.Fatalf("expected 403, got %v", err)
 	}
 	if _, err := d.Authenticate(ctx, "moon", "Sekretne-Haslo-1"); !errors.As(err, &ae) || ae.Status != 403 {
-		t.Fatalf("oczekiwano 403, jest %v", err)
+		t.Fatalf("expected 403, got %v", err)
 	}
-	// brak agenta = błąd połączenia, nie panika
+	// A missing agent results in a connection error, not a panic.
 	if err := NewClient(filepath.Join(dir, "nie-ma.sock")).Healthy(ctx); err == nil || strings.Contains(err.Error(), "agent: 4") {
 		t.Fatalf("%v", err)
 	}

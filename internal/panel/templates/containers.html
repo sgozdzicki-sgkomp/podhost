@@ -1,11 +1,11 @@
 {{define "content"}}
-<h1>Kontenery</h1>
-<p class="muted">Kontenery działają jako Twoje konto systemowe (rootless Podman), w ramach limitów zasobów konta.
-Zawartość kontenera znika po jego zatrzymaniu; trwałe dane trzymaj w katalogu podanym jako „ścieżka danych”.</p>
+<h1>Containers</h1>
+<p class="muted">Containers run under your system account (rootless Podman), within your account's resource limits.
+Container contents are discarded when stopped; store persistent data in the directory specified as the data path.</p>
 
 <section class="card">
   <table>
-    <thead><tr><th>Nazwa</th><th>Obraz</th><th>Projekt</th><th>Stan</th></tr></thead>
+    <thead><tr><th>Name</th><th>Image</th><th>Project</th><th>Status</th></tr></thead>
     <tbody>
     {{range .Containers}}
       <tr>
@@ -15,38 +15,38 @@ Zawartość kontenera znika po jego zatrzymaniu; trwałe dane trzymaj w katalogu
         <td><span class="badge {{stateClass .State}}">{{stateLabel .State}}</span>{{if .Detail}} <small class="muted">{{.Detail}}</small>{{end}}</td>
       </tr>
     {{else}}
-      <tr><td colspan="4" class="muted">Brak kontenerów. Utwórz pierwszy poniżej.</td></tr>
+      <tr><td colspan="4" class="muted">No containers yet. Create the first one below.</td></tr>
     {{end}}
     </tbody>
   </table>
 </section>
 
 <section class="card">
-  <h2>Nowy kontener</h2>
+  <h2>New container</h2>
   <form method="post" action="/containers" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="grid2">
-      <label>Nazwa <input name="name" pattern="[a-z][a-z0-9\-]{1,30}" placeholder="np. web" value="{{.Form.name}}" required></label>
-      <label>Obraz <input name="image" placeholder="np. nginx:alpine lub ghcr.io/org/app:1.0" value="{{.Form.image}}" required></label>
+      <label>Name <input name="name" pattern="[a-z][a-z0-9\-]{1,30}" placeholder="e.g. web" value="{{.Form.name}}" required></label>
+      <label>Image <input name="image" placeholder="e.g. nginx:alpine or ghcr.io/org/app:1.0" value="{{.Form.image}}" required></label>
     </div>
-    <label>Zmienne środowiskowe (jedna na linię, <code>NAZWA=wartość</code>)
+    <label>Environment variables (one per line, <code>NAME=value</code>)
       <textarea name="env" rows="3" placeholder="MODE=prod">{{.Form.env}}</textarea>
     </label>
-    <label>Ścieżka trwałych danych w kontenerze (opcjonalnie)
-      <input name="data_path" placeholder="np. /usr/share/nginx/html" value="{{.Form.data_path}}">
+    <label>Persistent data path in the container (optional)
+      <input name="data_path" placeholder="e.g. /usr/share/nginx/html" value="{{.Form.data_path}}">
     </label>
-    <label>Komenda (opcjonalnie; zastępuje domyślne polecenie obrazu)
-      <input name="command" placeholder="np. sleep infinity" value="{{.Form.command}}" spellcheck="false" autocapitalize="none">
+    <label>Command (optional; replaces the image's default command)
+      <input name="command" placeholder="e.g. sleep infinity" value="{{.Form.command}}" spellcheck="false" autocapitalize="none">
     </label>
-    <label class="check"><input type="checkbox" name="interactive" {{if .Form.interactive}}checked{{end}}> Tryb interaktywny (<code>--tty --interactive</code>)</label>
-    <label class="check"><input type="checkbox" name="start" {{if .Form.start}}checked{{end}}> Uruchom po utworzeniu</label>
-    <button type="submit">Utwórz kontener</button>
+    <label class="check"><input type="checkbox" name="interactive" {{if .Form.interactive}}checked{{end}}> Interactive mode (<code>--tty --interactive</code>)</label>
+    <label class="check"><input type="checkbox" name="start" {{if .Form.start}}checked{{end}}> Start after creation</label>
+    <button type="submit">Create container</button>
   </form>
-  <p class="muted"><b>Obrazy systemowe</b> (debian, ubuntu, alpine) kończą pracę od razu, bo ich domyślnym poleceniem jest powłoka.
-  Aby kontener działał, podaj komendę (np. <code>sleep infinity</code>) albo zaznacz tryb interaktywny; potem wejdziesz do niego terminalem.
-  Komenda: argumenty rozdzielone spacjami, z cudzysłowami jak w powłoce, np. <code>sh -c 'while true; do date; sleep 5; done'</code>.
-  Jeśli obraz ma własny ENTRYPOINT, komenda jest do niego przekazywana jako argumenty.</p>
-  <p class="muted">Obrazy bez rejestru (np. <code>nginx</code>) są pobierane z docker.io. Pierwsze uruchomienie może potrwać (pobieranie obrazu).
-  Wartości zmiennych są zapisywane w pliku o trybie 0600 na Twoim koncie, nie w definicji kontenera.</p>
+  <p class="muted"><b>Operating system images</b> (Debian, Ubuntu, Alpine) exit immediately because their default command is a shell.
+  To keep a container running, provide a command (e.g. <code>sleep infinity</code>) or enable interactive mode; you can then open it in the terminal.
+  Commands are split into arguments with shell-style quoting, e.g. <code>sh -c 'while true; do date; sleep 5; done'</code>.
+  If the image has its own ENTRYPOINT, the command is passed to it as arguments.</p>
+  <p class="muted">Images without a registry prefix (e.g. <code>nginx</code>) are pulled from Docker Hub. The first start may take a while while the image downloads.
+  Environment variable values are stored in a mode-0600 file in your account, not in the container definition.</p>
 </section>
 {{end}}

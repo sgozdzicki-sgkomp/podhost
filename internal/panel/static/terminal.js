@@ -1,5 +1,5 @@
-// Terminal w przeglądarce: xterm.js <-> WebSocket do panelu (który przekazuje do agenta).
-// Ramki binarne: bajty terminala. Ramki tekstowe z przeglądarki: {"type":"resize",...}.
+// Browser terminal: xterm.js <-> panel WebSocket (which forwards to the agent).
+// Binary frames carry terminal bytes. Browser text frames carry {"type":"resize",...}.
 (function () {
   'use strict';
   var el = document.getElementById('terminal');
@@ -27,16 +27,16 @@
   ws.binaryType = 'arraybuffer';
   var enc = new TextEncoder();
 
-  ws.onopen = function () { say('Połączono.'); };
+  ws.onopen = function () { say('Connected.'); };
   ws.onmessage = function (e) {
     if (typeof e.data === 'string') { term.write(e.data); } else { term.write(new Uint8Array(e.data)); }
   };
   ws.onclose = function (e) {
     var why = e.reason ? ' (' + e.reason + ')' : '';
-    term.write('\r\n\x1b[33m[połączenie zamknięte' + why + ']\x1b[0m\r\n');
-    say('Rozłączono' + why + '. Odśwież stronę, aby połączyć ponownie.');
+    term.write('\r\n\x1b[33m[connection closed' + why + ']\x1b[0m\r\n');
+    say('Disconnected' + why + '. Refresh the page to reconnect.');
   };
-  ws.onerror = function () { say('Błąd połączenia z terminalem.'); };
+  ws.onerror = function () { say('Terminal connection error.'); };
 
   term.onData(function (d) { if (ws.readyState === 1) { ws.send(enc.encode(d)); } });
   term.onBinary(function (d) {

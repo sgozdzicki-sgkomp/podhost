@@ -10,11 +10,11 @@ import (
 	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
-// Projekty compose. Tak jak przy kontenerach, konto zawsze pochodzi z sesji.
+// Compose projects. As with containers, the account always comes from the session.
 
 func (s *Server) projectsPage(w http.ResponseWriter, r *http.Request, sess *Session) {
 	list, err := s.agent.ListProjects(r.Context(), sess.User)
-	d := pageData{Title: "Projekty", Projects: list, Form: map[string]string{"start": "on"}}
+	d := pageData{Title: "Projects", Projects: list, Form: map[string]string{"start": "on"}}
 	if err != nil {
 		d.Flash = &flash{Kind: "err", Text: userMessage(err)}
 	}
@@ -43,16 +43,16 @@ func (s *Server) projectCreate(w http.ResponseWriter, r *http.Request, sess *Ses
 	if err != nil {
 		list, _ := s.agent.ListProjects(r.Context(), sess.User)
 		s.render(w, errStatus(err), "projects", sess, pageData{
-			Title: "Projekty", Projects: list, Form: form, Flash: &flash{Kind: "err", Text: userMessage(err)},
+			Title: "Projects", Projects: list, Form: form, Flash: &flash{Kind: "err", Text: userMessage(err)},
 		})
 		return
 	}
-	msg := fmt.Sprintf("Utworzono projekt %s (%d usług).", p.Name, len(p.Containers))
+	msg := fmt.Sprintf("Created project %s (%d services).", p.Name, len(p.Containers))
 	if form["start"] == "on" {
-		msg += " Uruchamianie może potrwać (pobieranie obrazów)."
+		msg += " Startup may take a while while images download."
 	}
 	if len(p.Warnings) > 0 {
-		msg += "\nOstrzeżenia:\n- " + strings.Join(p.Warnings, "\n- ")
+		msg += "\nWarnings:\n- " + strings.Join(p.Warnings, "\n- ")
 	}
 	sess.setFlash("ok", msg)
 	http.Redirect(w, r, "/projects/"+url.PathEscape(p.Name), http.StatusSeeOther)
@@ -65,7 +65,7 @@ func (s *Server) projectPage(w http.ResponseWriter, r *http.Request, sess *Sessi
 		http.Redirect(w, r, "/projects", http.StatusSeeOther)
 		return
 	}
-	d := pageData{Title: "Projekt " + p.Name, Project: p, Form: map[string]string{"compose": p.Compose}}
+	d := pageData{Title: "Project " + p.Name, Project: p, Form: map[string]string{"compose": p.Compose}}
 	for _, c := range p.Containers {
 		if c.State == "activating" || c.State == "deactivating" {
 			d.Refresh = true
@@ -81,7 +81,7 @@ func (s *Server) projectUpdate(w http.ResponseWriter, r *http.Request, sess *Ses
 		Compose: compose, Restart: r.PostFormValue("restart") == "on",
 	})
 	if err != nil {
-		// pokaż edytor z wpisaną treścią i błędami, bez utraty zmian
+		// Re-render the editor with the submitted content and errors so changes are not lost.
 		cur, gerr := s.agent.GetProject(r.Context(), sess.User, name)
 		if gerr != nil {
 			sess.setFlash("err", userMessage(err))
@@ -89,17 +89,17 @@ func (s *Server) projectUpdate(w http.ResponseWriter, r *http.Request, sess *Ses
 			return
 		}
 		s.render(w, errStatus(err), "project", sess, pageData{
-			Title: "Projekt " + name, Project: cur, Form: map[string]string{"compose": compose},
+			Title: "Project " + name, Project: cur, Form: map[string]string{"compose": compose},
 			Flash: &flash{Kind: "err", Text: userMessage(err)},
 		})
 		return
 	}
-	msg := "Zapisano plik compose."
+	msg := "Saved the Compose file."
 	if r.PostFormValue("restart") != "on" {
-		msg += " Zmiany zadziałają po restarcie projektu."
+		msg += " Changes will take effect after the project is restarted."
 	}
 	if len(p.Warnings) > 0 {
-		msg += "\nOstrzeżenia:\n- " + strings.Join(p.Warnings, "\n- ")
+		msg += "\nWarnings:\n- " + strings.Join(p.Warnings, "\n- ")
 	}
 	sess.setFlash("ok", msg)
 	http.Redirect(w, r, "/projects/"+url.PathEscape(name), http.StatusSeeOther)
@@ -120,7 +120,7 @@ func (s *Server) projectAction(action, okMsg string) handlerFunc {
 func (s *Server) projectDelete(w http.ResponseWriter, r *http.Request, sess *Session) {
 	name := r.PathValue("name")
 	if r.PostFormValue("confirm_name") != name {
-		sess.setFlash("err", "Aby usunąć projekt, wpisz jego nazwę w polu potwierdzenia.")
+		sess.setFlash("err", "To delete the project, enter its name in the confirmation field.")
 		http.Redirect(w, r, "/projects/"+url.PathEscape(name), http.StatusSeeOther)
 		return
 	}
@@ -129,6 +129,6 @@ func (s *Server) projectDelete(w http.ResponseWriter, r *http.Request, sess *Ses
 		http.Redirect(w, r, "/projects/"+url.PathEscape(name), http.StatusSeeOther)
 		return
 	}
-	sess.setFlash("ok", "Usunięto projekt "+name+".")
+	sess.setFlash("ok", "Deleted project "+name+".")
 	http.Redirect(w, r, "/projects", http.StatusSeeOther)
 }

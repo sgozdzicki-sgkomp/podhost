@@ -1,5 +1,5 @@
-// Package ratelimit to prosty limiter nieudanych prób (np. logowania):
-// po `max` porażkach w oknie czasowym klucz jest blokowany do końca okna.
+// Package ratelimit provides a simple limiter for failed attempts (such as sign-ins):
+// after `max` failures in a time window, a key is blocked until the window expires.
 package ratelimit
 
 import (
@@ -26,7 +26,7 @@ func New(max int, window time.Duration) *Limiter {
 	return &Limiter{max: max, window: window, m: map[string]*entry{}, now: time.Now}
 }
 
-// Blocked mówi, czy klucz przekroczył limit porażek.
+// Blocked reports whether a key has exceeded the failure limit.
 func (l *Limiter) Blocked(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -41,7 +41,7 @@ func (l *Limiter) Blocked(key string) bool {
 	return e.fails >= l.max
 }
 
-// Fail rejestruje nieudaną próbę.
+// Fail records a failed attempt.
 func (l *Limiter) Fail(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -57,14 +57,14 @@ func (l *Limiter) Fail(key string) {
 	e.fails++
 }
 
-// Reset czyści licznik (po udanym logowaniu).
+// Reset clears the counter (after a successful sign-in).
 func (l *Limiter) Reset(key string) {
 	l.mu.Lock()
 	delete(l.m, key)
 	l.mu.Unlock()
 }
 
-// prune usuwa wygasłe wpisy, a gdy to nie wystarcza – jeden dowolny (ochrona pamięci).
+// prune removes expired entries, and one arbitrary entry if needed (memory protection).
 func (l *Limiter) prune(now time.Time) {
 	for k, e := range l.m {
 		if now.Sub(e.first) > l.window {

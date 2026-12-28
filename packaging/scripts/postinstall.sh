@@ -1,5 +1,5 @@
 #!/bin/sh
-# deb: $1=configure, $2=poprzednia wersja (pusta przy świeżej instalacji)
+# deb: $1=configure, $2=previous version (empty on a fresh install)
 # rpm: $1=1 (instalacja) / 2 (aktualizacja)
 set -e
 fresh=0
@@ -19,12 +19,12 @@ fi
 if [ "$fresh" = 1 ]; then
   cat <<'MSG'
 
-podhost zainstalowany. Panel nasłuchuje na http://127.0.0.1:8080
-Aby zalogować się jako administrator, dodaj swoje konto systemowe do grupy:
+podhost installed. The panel is listening on http://127.0.0.1:8080
+To sign in as an administrator, add your system account to the group:
 
     sudo usermod -aG podhost-admin TWOJ_LOGIN
 
-i zaloguj się swoim hasłem systemowym. Zdalnie: ssh -L 8080:127.0.0.1:8080 TWOJ_LOGIN@serwer
+Then sign in with your system password. For remote access: ssh -L 8080:127.0.0.1:8080 YOUR_LOGIN@SERVER
 
 MSG
 fi

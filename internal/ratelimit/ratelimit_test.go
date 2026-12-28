@@ -14,22 +14,22 @@ func TestLimiter(t *testing.T) {
 		l.Fail("a")
 	}
 	if l.Blocked("a") {
-		t.Fatal("2 porażki to jeszcze nie blokada")
+		t.Fatal("two failures should not trigger a lockout")
 	}
 	l.Fail("a")
 	if !l.Blocked("a") || l.Blocked("b") {
-		t.Fatal("po 3 porażkach 'a' ma być zablokowane, 'b' nie")
+		t.Fatal("after three failures, 'a' should be blocked and 'b' should not")
 	}
 	now = now.Add(61 * time.Second)
 	if l.Blocked("a") {
-		t.Fatal("blokada powinna wygasnąć po oknie")
+		t.Fatal("lockout should expire after the window")
 	}
 	l.Fail("a")
 	l.Fail("a")
 	l.Fail("a")
 	l.Reset("a")
 	if l.Blocked("a") {
-		t.Fatal("Reset powinien zdjąć blokadę")
+		t.Fatal("Reset should clear the lockout")
 	}
 }
 
@@ -39,6 +39,6 @@ func TestLimiterBoundedMemory(t *testing.T) {
 		l.Fail(string(rune('a'+i%26)) + time.Duration(i).String())
 	}
 	if len(l.m) > maxKeys {
-		t.Fatalf("mapa urosła do %d", len(l.m))
+		t.Fatalf("map grew to %d entries", len(l.m))
 	}
 }

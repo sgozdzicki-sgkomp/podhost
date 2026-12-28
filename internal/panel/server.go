@@ -27,10 +27,10 @@ var assets embed.FS
 const cookieName = "podhost_session"
 
 type Config struct {
-	SessionIdle   time.Duration // wygaśnięcie po bezczynności
-	SessionMax    time.Duration // bezwzględny czas życia sesji
+	SessionIdle   time.Duration // Session idle timeout.
+	SessionMax    time.Duration // Absolute session lifetime.
 	SecureCookies string        // "auto" (Secure za HTTPS/proxy), "true", "false"
-	TrustProxy    bool          // ufaj X-Forwarded-For/-Proto (tylko za własnym reverse proxy!)
+	TrustProxy    bool          // Trust X-Forwarded-For/-Proto (only behind your own reverse proxy).
 	Version       string
 }
 
@@ -46,7 +46,7 @@ type Server struct {
 	pages      map[string]*template.Template
 	static     http.Handler
 
-	shellCheckEvery time.Duration // jak często sprawdzać ważność sesji otwartych terminali
+	shellCheckEvery time.Duration // How often to check sessions for open terminals.
 }
 
 func NewServer(cfg Config, a Agent) (*Server, error) {
@@ -54,7 +54,7 @@ func NewServer(cfg Config, a Agent) (*Server, error) {
 		cfg:        cfg,
 		agent:      a,
 		sessions:   newSessions(cfg.SessionIdle, cfg.SessionMax),
-		loginLimit: ratelimit.New(10, 10*time.Minute), // per IP; per-user limit jest w agencie
+		loginLimit: ratelimit.New(10, 10*time.Minute), // Per-IP limit; per-user limit is enforced by the agent.
 		pages:      map[string]*template.Template{},
 
 		shellCheckEvery: 15 * time.Second,
@@ -81,7 +81,7 @@ func NewServer(cfg Config, a Agent) (*Server, error) {
 	return s, nil
 }
 
-// StartGC uruchamia sprzątanie wygasłych sesji do czasu anulowania ctx.
+// StartGC periodically removes expired sessions until ctx is cancelled.
 func (s *Server) StartGC(ctx context.Context) {
 	go func() {
 		t := time.NewTicker(5 * time.Minute)
@@ -118,9 +118,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /containers", s.authed(agent.RoleCustomer, s.containersPage))
 	mux.HandleFunc("POST /containers", s.authed(agent.RoleCustomer, s.containerCreate))
 	mux.HandleFunc("GET /containers/{name}", s.authed(agent.RoleCustomer, s.containerPage))
-	mux.HandleFunc("POST /containers/{name}/start", s.authed(agent.RoleCustomer, s.containerAction("start", "Uruchamianie kontenera…")))
-	mux.HandleFunc("POST /containers/{name}/stop", s.authed(agent.RoleCustomer, s.containerAction("stop", "Zatrzymano kontener.")))
-	mux.HandleFunc("POST /containers/{name}/restart", s.authed(agent.RoleCustomer, s.containerAction("restart", "Restartowanie kontenera…")))
+	mux.HandleFunc("POST /containers/{name}/start", s.authed(agent.RoleCustomer, s.containerAction("start", "Starting container…")))
+	mux.HandleFunc("POST /containers/{name}/stop", s.authed(agent.RoleCustomer, s.containerAction("stop", "Container stopped.")))
+	mux.HandleFunc("POST /containers/{name}/restart", s.authed(agent.RoleCustomer, s.containerAction("restart", "Restarting container…")))
 	mux.HandleFunc("POST /containers/{name}/delete", s.authed(agent.RoleCustomer, s.containerDelete))
 	mux.HandleFunc("GET /containers/{name}/shell", s.authed(agent.RoleCustomer, s.shellPage))
 	mux.HandleFunc("GET /containers/{name}/shell/ws", s.authed(agent.RoleCustomer, s.shellWS))
@@ -129,9 +129,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /projects", s.authed(agent.RoleCustomer, s.projectCreate))
 	mux.HandleFunc("GET /projects/{name}", s.authed(agent.RoleCustomer, s.projectPage))
 	mux.HandleFunc("POST /projects/{name}", s.authed(agent.RoleCustomer, s.projectUpdate))
-	mux.HandleFunc("POST /projects/{name}/start", s.authed(agent.RoleCustomer, s.projectAction("start", "Uruchamianie projektu…")))
-	mux.HandleFunc("POST /projects/{name}/stop", s.authed(agent.RoleCustomer, s.projectAction("stop", "Zatrzymano projekt.")))
-	mux.HandleFunc("POST /projects/{name}/restart", s.authed(agent.RoleCustomer, s.projectAction("restart", "Restartowanie projektu…")))
+	mux.HandleFunc("POST /projects/{name}/start", s.authed(agent.RoleCustomer, s.projectAction("start", "Starting project…")))
+	mux.HandleFunc("POST /projects/{name}/stop", s.authed(agent.RoleCustomer, s.projectAction("stop", "Project stopped.")))
+	mux.HandleFunc("POST /projects/{name}/restart", s.authed(agent.RoleCustomer, s.projectAction("restart", "Restarting project…")))
 	mux.HandleFunc("POST /projects/{name}/delete", s.authed(agent.RoleCustomer, s.projectDelete))
 
 	mux.HandleFunc("GET /me", s.authed(agent.RoleCustomer, s.mePage))
@@ -163,7 +163,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 	})
 }
 
-// sameOrigin odrzuca żądania modyfikujące pochodzące z innej witryny.
+// sameOrigin rejects mutating requests originating from another site.
 func sameOrigin(r *http.Request) bool {
 	if sf := r.Header.Get("Sec-Fetch-Site"); sf != "" && sf != "same-origin" && sf != "none" {
 		return false
@@ -177,7 +177,7 @@ func sameOrigin(r *http.Request) bool {
 
 type handlerFunc func(w http.ResponseWriter, r *http.Request, sess *Session)
 
-// authed wymaga sesji (i roli, jeśli niepusta) oraz tokenu CSRF dla żądań modyfikujących.
+// authed requires a session (and a role, when specified) and a CSRF token for mutating requests.
 func (s *Server) authed(role string, h handlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess := s.currentSession(r)
@@ -186,13 +186,13 @@ func (s *Server) authed(role string, h handlerFunc) http.HandlerFunc {
 			return
 		}
 		if role != "" && sess.Role != role {
-			s.renderError(w, sess, http.StatusForbidden, "Brak uprawnień do tej strony.")
+			s.renderError(w, sess, http.StatusForbidden, "You do not have permission to view this page.")
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			got := r.PostFormValue("csrf")
 			if subtle.ConstantTimeCompare([]byte(got), []byte(sess.CSRF)) != 1 {
-				s.renderError(w, sess, http.StatusForbidden, "Nieprawidłowy token formularza (CSRF). Odśwież stronę i spróbuj ponownie.")
+				s.renderError(w, sess, http.StatusForbidden, "Invalid form token (CSRF). Refresh the page and try again.")
 				return
 			}
 		}
@@ -232,7 +232,7 @@ func (s *Server) cookieSecure(r *http.Request) bool {
 	return r.TLS != nil || (s.cfg.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https")
 }
 
-// ---------- widoki: logowanie ----------
+// ---------- Sign-in views ----------
 
 type pageData struct {
 	Title     string
@@ -246,31 +246,31 @@ type pageData struct {
 
 	Accounts []*agent.Account
 	Account  *agent.Account
-	Username string // wartość pola po nieudanym logowaniu
+	Username string // Username field value after a failed sign-in.
 
 	Projects   []agent.ProjectInfo
 	Project    *agent.ProjectInfo
 	Containers []agent.ContainerInfo
 	Container  *agent.ContainerInfo
 	Logs       *agent.ContainerLogs
-	Refresh    bool              // odświeżaj stronę (kontener się uruchamia/zatrzymuje)
-	Form       map[string]string // wartości formularza po błędzie walidacji
+	Refresh    bool              // Refresh the page while a container is starting or stopping.
+	Form       map[string]string // Form values to retain after validation errors.
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, page string, sess *Session, d pageData) {
 	d.Version = s.cfg.Version
 	if sess != nil {
 		d.User, d.Role, d.CSRF = sess.User, sess.Role, sess.CSRF
-		d.RoleLabel = map[string]string{agent.RoleAdmin: "administrator", agent.RoleCustomer: "klient"}[sess.Role]
+		d.RoleLabel = map[string]string{agent.RoleAdmin: "administrator", agent.RoleCustomer: "customer"}[sess.Role]
 		if d.Flash == nil {
 			d.Flash = sess.takeFlash()
 		}
 	}
-	// renderowanie do bufora: błąd szablonu daje 500, a nie urwaną stronę ze statusem 200
+	// Render to a buffer so template errors return 500 instead of a truncated page with status 200.
 	var buf bytes.Buffer
 	if err := s.pages[page].ExecuteTemplate(&buf, "base", d); err != nil {
 		log.Printf("render %s: %v", page, err)
-		http.Error(w, "Błąd renderowania strony.", http.StatusInternalServerError)
+		http.Error(w, "Page rendering error.", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -279,7 +279,7 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, sess *Se
 }
 
 func (s *Server) renderError(w http.ResponseWriter, sess *Session, status int, msg string) {
-	s.render(w, status, "error", sess, pageData{Title: "Błąd", Flash: &flash{Kind: "err", Text: msg}})
+	s.render(w, status, "error", sess, pageData{Title: "Error", Flash: &flash{Kind: "err", Text: msg}})
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +299,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, http.StatusOK, "login", nil, pageData{Title: "Logowanie"})
+	s.render(w, http.StatusOK, "login", nil, pageData{Title: "Sign in"})
 }
 
 func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
@@ -307,11 +307,11 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	password := r.PostFormValue("password")
 	ip := s.clientIP(r)
 	fail := func(status int, msg string) {
-		s.render(w, status, "login", nil, pageData{Title: "Logowanie", Username: username, Flash: &flash{Kind: "err", Text: msg}})
+		s.render(w, status, "login", nil, pageData{Title: "Sign in", Username: username, Flash: &flash{Kind: "err", Text: msg}})
 	}
 
 	if s.loginLimit.Blocked(ip) {
-		fail(http.StatusTooManyRequests, "Zbyt wiele nieudanych prób. Spróbuj ponownie za kilka minut.")
+		fail(http.StatusTooManyRequests, "Too many failed attempts. Please try again in a few minutes.")
 		return
 	}
 	id, err := s.agent.Authenticate(r.Context(), username, password)
@@ -320,19 +320,19 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 	case errors.As(err, &ae) && ae.Status == http.StatusUnauthorized:
 		s.loginLimit.Fail(ip)
-		fail(http.StatusUnauthorized, "Nieprawidłowa nazwa użytkownika lub hasło.")
+		fail(http.StatusUnauthorized, "Invalid username or password.")
 		return
 	case errors.As(err, &ae) && ae.Status == http.StatusTooManyRequests:
-		fail(http.StatusTooManyRequests, "Zbyt wiele nieudanych prób dla tego konta. Spróbuj ponownie za kilka minut.")
+		fail(http.StatusTooManyRequests, "Too many failed attempts for this account. Please try again in a few minutes.")
 		return
 	default:
-		log.Printf("logowanie: błąd agenta: %v", err)
-		fail(http.StatusBadGateway, "Usługa uwierzytelniania jest niedostępna. Sprawdź podhost-agent.")
+		log.Printf("sign-in: agent error: %v", err)
+		fail(http.StatusBadGateway, "Authentication service is unavailable. Check podhost-agent.")
 		return
 	}
 
 	s.loginLimit.Reset(ip)
-	token, _ := s.sessions.create(id.Name, id.Role) // nowy token przy każdym logowaniu
+	token, _ := s.sessions.create(id.Name, id.Role) // Issue a new token for every sign-in.
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: s.cookieSecure(r), MaxAge: int(s.cfg.SessionMax.Seconds()),
@@ -348,11 +348,11 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, _ *Session) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// ---------- widoki: administrator ----------
+// ---------- Administrator views ----------
 
 func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request, sess *Session) {
 	list, err := s.agent.List(r.Context())
-	d := pageData{Title: "Konta", Accounts: list, AgentOK: err == nil}
+	d := pageData{Title: "Accounts", Accounts: list, AgentOK: err == nil}
 	if err != nil {
 		d.Flash = &flash{Kind: "err", Text: userMessage(err)}
 	}
@@ -366,7 +366,7 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, sess *Sessi
 		http.Redirect(w, r, "/accounts", http.StatusSeeOther)
 		return
 	}
-	s.render(w, http.StatusOK, "account", sess, pageData{Title: "Konto " + acc.Name, Account: acc})
+	s.render(w, http.StatusOK, "account", sess, pageData{Title: "Account " + acc.Name, Account: acc})
 }
 
 func parseLimits(r *http.Request) (agent.Limits, error) {
@@ -378,7 +378,7 @@ func parseLimits(r *http.Request) (agent.Limits, error) {
 	if v := strings.TrimSpace(r.PostFormValue("io_weight")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return l, errors.New("Waga IO musi być liczbą (1–10000).")
+			return l, errors.New("I/O weight must be a number (1–10000).")
 		}
 		l.IOWeight = n
 	}
@@ -402,7 +402,7 @@ func (s *Server) accountCreate(w http.ResponseWriter, r *http.Request, sess *Ses
 		http.Redirect(w, r, "/accounts", http.StatusSeeOther)
 		return
 	}
-	sess.setFlash("ok", fmt.Sprintf("Utworzono konto %s (uid %d).", acc.Name, acc.UID))
+	sess.setFlash("ok", fmt.Sprintf("Created account %s (UID %d).", acc.Name, acc.UID))
 	http.Redirect(w, r, "/accounts/"+url.PathEscape(acc.Name), http.StatusSeeOther)
 }
 
@@ -411,7 +411,7 @@ func (s *Server) accountAdopt(w http.ResponseWriter, r *http.Request, sess *Sess
 	if err == nil {
 		var acc *agent.Account
 		if acc, err = s.agent.Adopt(r.Context(), strings.TrimSpace(r.PostFormValue("name")), lim); err == nil {
-			sess.setFlash("ok", fmt.Sprintf("Przejęto konto %s (uid %d).", acc.Name, acc.UID))
+			sess.setFlash("ok", fmt.Sprintf("Adopted account %s (UID %d).", acc.Name, acc.UID))
 			http.Redirect(w, r, "/accounts/"+url.PathEscape(acc.Name), http.StatusSeeOther)
 			return
 		}
@@ -425,11 +425,11 @@ func (s *Server) accountAdopt(w http.ResponseWriter, r *http.Request, sess *Sess
 func (s *Server) accountLimits(w http.ResponseWriter, r *http.Request, sess *Session) {
 	name := r.PathValue("name")
 	if lim, err := parseLimits(r); err != nil {
-		sess.setFlash("err", err.Error()) // błąd walidacji formularza, nie błąd agenta
+		sess.setFlash("err", err.Error()) // Form validation error, not an agent error.
 	} else if _, err := s.agent.SetLimits(r.Context(), name, lim); err != nil {
 		sess.setFlash("err", userMessage(err))
 	} else {
-		sess.setFlash("ok", "Zapisano limity.")
+		sess.setFlash("ok", "Limits saved.")
 	}
 	http.Redirect(w, r, "/accounts/"+url.PathEscape(name), http.StatusSeeOther)
 }
@@ -439,12 +439,12 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, sess *S
 	pw := r.PostFormValue("password")
 	switch {
 	case pw != r.PostFormValue("password2"):
-		sess.setFlash("err", "Hasła się różnią.")
+		sess.setFlash("err", "Passwords do not match.")
 	default:
 		if err := s.agent.SetPassword(r.Context(), name, pw); err != nil {
 			sess.setFlash("err", userMessage(err))
 		} else {
-			sess.setFlash("ok", "Hasło zostało zmienione.")
+			sess.setFlash("ok", "Password changed.")
 		}
 	}
 	http.Redirect(w, r, "/accounts/"+url.PathEscape(name), http.StatusSeeOther)
@@ -453,7 +453,7 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, sess *S
 func (s *Server) accountDelete(w http.ResponseWriter, r *http.Request, sess *Session) {
 	name := r.PathValue("name")
 	if r.PostFormValue("confirm_name") != name {
-		sess.setFlash("err", "Aby usunąć konto, wpisz jego nazwę w polu potwierdzenia.")
+		sess.setFlash("err", "To delete the account, enter its name in the confirmation field.")
 		http.Redirect(w, r, "/accounts/"+url.PathEscape(name), http.StatusSeeOther)
 		return
 	}
@@ -462,16 +462,16 @@ func (s *Server) accountDelete(w http.ResponseWriter, r *http.Request, sess *Ses
 		http.Redirect(w, r, "/accounts/"+url.PathEscape(name), http.StatusSeeOther)
 		return
 	}
-	sess.setFlash("ok", "Usunięto konto "+name+".")
+	sess.setFlash("ok", "Deleted account "+name+".")
 	http.Redirect(w, r, "/accounts", http.StatusSeeOther)
 }
 
-// ---------- widoki: klient ----------
-// Klient widzi wyłącznie własne konto: nazwa pochodzi z sesji, nigdy z żądania.
+// ---------- Customer views ----------
+// Customers can only see their own account: its name comes from the session, never the request.
 
 func (s *Server) mePage(w http.ResponseWriter, r *http.Request, sess *Session) {
 	acc, err := s.agent.Get(r.Context(), sess.User)
-	d := pageData{Title: "Moje konto", Account: acc}
+	d := pageData{Title: "My account", Account: acc}
 	if err != nil {
 		d.Flash = &flash{Kind: "err", Text: userMessage(err)}
 	}
@@ -482,14 +482,14 @@ func (s *Server) mePassword(w http.ResponseWriter, r *http.Request, sess *Sessio
 	cur, pw := r.PostFormValue("current"), r.PostFormValue("password")
 	defer http.Redirect(w, r, "/me", http.StatusSeeOther)
 	if pw != r.PostFormValue("password2") {
-		sess.setFlash("err", "Nowe hasła się różnią.")
+		sess.setFlash("err", "The new passwords do not match.")
 		return
 	}
-	// weryfikacja aktualnego hasła (liczy się do limitu prób w agencie)
+	// Verify the current password (this counts toward the agent's attempt limit).
 	if _, err := s.agent.Authenticate(r.Context(), sess.User, cur); err != nil {
 		var ae *APIError
 		if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
-			sess.setFlash("err", "Aktualne hasło jest niepoprawne.")
+			sess.setFlash("err", "The current password is incorrect.")
 		} else {
 			sess.setFlash("err", userMessage(err))
 		}
@@ -499,7 +499,7 @@ func (s *Server) mePassword(w http.ResponseWriter, r *http.Request, sess *Sessio
 		sess.setFlash("err", userMessage(err))
 		return
 	}
-	sess.setFlash("ok", "Hasło zostało zmienione.")
+	sess.setFlash("ok", "Password changed.")
 }
 
 // ---------- pomocnicze ----------
@@ -511,11 +511,11 @@ func userMessage(err error) string {
 		case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict:
 			return ae.Message
 		case http.StatusUnauthorized, http.StatusForbidden:
-			return "Agent odrzucił żądanie (brak uprawnień)."
+			return "The agent rejected the request (insufficient permissions)."
 		}
 	}
-	log.Printf("błąd agenta: %v", err)
-	return "Błąd wewnętrzny lub agent niedostępny. Szczegóły: journalctl -u podhost-panel -u podhost-agent"
+	log.Printf("agent error: %v", err)
+	return "Internal error or agent unavailable. See: journalctl -u podhost-panel -u podhost-agent"
 }
 
 func limitsText(l agent.Limits) string {
@@ -527,13 +527,13 @@ func limitsText(l agent.Limits) string {
 		p = append(p, "CPU "+l.CPUQuota)
 	}
 	if l.TasksMax != "" {
-		p = append(p, "procesy "+l.TasksMax)
+		p = append(p, "processes "+l.TasksMax)
 	}
 	if l.IOWeight != 0 {
-		p = append(p, "IO "+strconv.Itoa(l.IOWeight))
+		p = append(p, "I/O "+strconv.Itoa(l.IOWeight))
 	}
 	if len(p) == 0 {
-		return "bez limitów"
+		return "no limits"
 	}
 	return strings.Join(p, " · ")
 }

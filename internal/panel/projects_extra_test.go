@@ -15,32 +15,32 @@ func TestProjectIsolationEscapingAndCSRF(t *testing.T) {
 	}
 	e.a.projects["bob/secretproj"] = &agent.ProjectInfo{Project: agent.Project{Name: "secretproj", Compose: "services: {}"}}
 
-	// lista tylko własnych projektów
+	// List only the customer's own projects.
 	if body := e.do("GET", "/projects", c, nil).Body.String(); !strings.Contains(body, "blog") || strings.Contains(body, "secretproj") {
-		t.Errorf("lista projektów:\n%s", body)
+		t.Errorf("project list:\n%s", body)
 	}
-	// cudzy projekt: przekierowanie, bez wycieku treści
+	// Another customer's project: redirect without leaking its contents.
 	if rec := e.do("GET", "/projects/secretproj", c, nil); rec.Code != 303 || strings.Contains(rec.Body.String(), "services: {}") {
-		t.Errorf("cudzy projekt: %d", rec.Code)
+		t.Errorf("another account's project: %d", rec.Code)
 	}
-	// akcje zawsze na koncie z sesji, nawet gdy żądanie podaje inne
+	// Actions always use the account from the session, even if the request specifies another.
 	e.do("POST", "/projects/blog/restart", c, url.Values{"csrf": {tok}, "account": {"bob"}, "name": {"secretproj"}})
 	if !e.a.called("project-restart alice blog") || e.a.called("project-restart bob") {
 		t.Errorf("%v", e.a.calls)
 	}
-	// plik compose jest escapowany w edytorze
+	// The Compose file is escaped in the editor.
 	body := e.do("GET", "/projects/blog", c, nil).Body.String()
 	if strings.Contains(body, "</textarea><script>") || !strings.Contains(body, "&lt;/textarea&gt;&lt;script&gt;") {
-		t.Errorf("brak escapowania pliku compose:\n%s", body)
+		t.Errorf("Compose file was not escaped:\n%s", body)
 	}
-	// CSRF na wszystkich akcjach modyfikujących
+	// Require CSRF tokens for every mutating action.
 	e.a.calls = nil
 	for _, p := range []string{"/projects", "/projects/blog", "/projects/blog/start", "/projects/blog/stop", "/projects/blog/restart", "/projects/blog/delete"} {
 		if rec := e.do("POST", p, c, url.Values{"name": {"x"}, "compose": {"services: {}"}, "confirm_name": {"blog"}}); rec.Code != 403 {
-			t.Errorf("POST %s bez csrf: %d", p, rec.Code)
+			t.Errorf("POST %s without CSRF: %d", p, rec.Code)
 		}
 	}
 	if len(e.a.calls) != 0 {
-		t.Errorf("agent nie powinien być wołany bez csrf: %v", e.a.calls)
+		t.Errorf("agent should not be called without CSRF: %v", e.a.calls)
 	}
 }

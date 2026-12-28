@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Instaluje zbudowane paczki w czystych kontenerach docelowych dystrybucji.
-# Uruchamiany na hoście (potrzebuje dockera); testuje paczki w natywnej
-# architekturze hosta.
+# Install built packages in clean containers for the target distributions.
+# Run on the host (requires Docker); tests packages for the host's native
+# architecture.
 #
-# Uwaga: Quadlet wymaga podmana >= 4.4, więc Debian 12 (podman 4.3) odpada.
+# Note: Quadlet requires Podman >= 4.4, so Debian 12 (Podman 4.3) is not supported.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DOCKER=${DOCKER:-docker}
@@ -20,4 +20,4 @@ run() { # <format> <image>
 
 for i in $DEB_IMAGES; do run deb "$i"; done
 for i in $RPM_IMAGES; do run rpm "$i"; done
-echo "OK: wszystkie testy instalacji przeszły"
+echo "OK: all installation tests passed"

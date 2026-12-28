@@ -13,16 +13,17 @@ import (
 	"time"
 )
 
-// Projekt = wklejony plik docker-compose.yaml, przetłumaczony na kontenery Quadlet
-// w jednej wspólnej sieci (usługi widzą się po nazwach). Kopia pliku leży na koncie klienta:
-// ~/podhost/<projekt>/docker-compose.yaml (0600), a katalog ~/podhost/<projekt>/ jest jedynym
-// miejscem, z którego wolno robić bind mounty (./katalog:/cel).
+// A project is a submitted docker-compose.yaml file translated into Quadlet containers
+// on a shared network (services can reach each other by name). A copy of the file is stored
+// in the customer's account:
+// ~/podhost/<project>/docker-compose.yaml (0600); ~/podhost/<project>/ is the only
+// location from which bind mounts are allowed (./directory:/target).
 
 type Project struct {
 	Name      string    `json:"name"`
 	Compose   string    `json:"compose"`
-	Services  []string  `json:"services"` // nazwy kontenerów
-	Volumes   []string  `json:"volumes"`  // pełne nazwy wolumenów podmana
+	Services  []string  `json:"services"` // Container names.
+	Volumes   []string  `json:"volumes"`  // Full Podman volume names.
 	Warnings  []string  `json:"warnings,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -41,7 +42,7 @@ type CreateProjectRequest struct {
 
 type UpdateProjectRequest struct {
 	Compose string `json:"compose"`
-	Restart bool   `json:"restart"` // zrestartuj usługi po zapisaniu, żeby zastosować zmiany
+	Restart bool   `json:"restart"` // Restart services after saving to apply changes.
 }
 
 type projectStore struct{ dir string }
@@ -119,7 +120,7 @@ func services(cs []Container) []string {
 
 func composeRel(project string) string { return projectDirRel(project) + "/docker-compose.yaml" }
 
-// applyDefinitions zapisuje pliki wszystkich kontenerów projektu (bez przeładowania).
+// applyDefinitions writes files for all project containers without reloading the user manager.
 func (m *Manager) applyDefinitions(ctx context.Context, acc *Account, project string, cs []Container) error {
 	var dirs []string
 	for _, c := range cs {
@@ -127,7 +128,7 @@ func (m *Manager) applyDefinitions(ctx context.Context, acc *Account, project st
 	}
 	if len(dirs) > 0 {
 		if err := m.mkdirs(ctx, acc, dirs...); err != nil {
-			return fmt.Errorf("tworzenie katalogów projektu: %w", err)
+			return fmt.Errorf("creating project directories: %w", err)
 		}
 	}
 	if err := m.checkBinds(ctx, acc, project, cs...); err != nil {
@@ -168,14 +169,14 @@ func (m *Manager) CreateProject(ctx context.Context, account string, req CreateP
 		return nil, err
 	}
 	if findProject(ps, req.Name) >= 0 {
-		return nil, conflictf("projekt %q już istnieje", req.Name)
+		return nil, conflictf("project %q already exists", req.Name)
 	}
 	if len(all)+len(res.Containers) > m.cfg.MaxContainers {
-		return nil, conflictf("przekroczono limit kontenerów (%d): masz %d, projekt dodaje %d", m.cfg.MaxContainers, len(all), len(res.Containers))
+		return nil, conflictf("container limit exceeded (%d): currently %d, project adds %d", m.cfg.MaxContainers, len(all), len(res.Containers))
 	}
 	for _, c := range res.Containers {
 		if findContainer(all, c.Name) >= 0 {
-			return nil, conflictf("kontener %q już istnieje", c.Name)
+			return nil, conflictf("container %q already exists", c.Name)
 		}
 	}
 	now := m.now().UTC()
@@ -194,10 +195,10 @@ func (m *Manager) CreateProject(ctx context.Context, account string, req CreateP
 		_, _ = m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload")
 	}
 	if err := m.mkdirs(ctx, acc, projectDirRel(req.Name)); err != nil {
-		return nil, fmt.Errorf("tworzenie katalogu projektu: %w", err)
+		return nil, fmt.Errorf("creating project directory: %w", err)
 	}
 	if err := m.writeRel(ctx, acc, composeRel(req.Name), req.Compose); err != nil {
-		return nil, fmt.Errorf("zapis pliku compose: %w", err)
+		return nil, fmt.Errorf("writing Compose file: %w", err)
 	}
 	if err := m.applyDefinitions(ctx, acc, req.Name, res.Containers); err != nil {
 		rollback()
@@ -226,7 +227,7 @@ func (m *Manager) CreateProject(ctx context.Context, account string, req CreateP
 	if req.Start {
 		args := append([]string{"--user", "start", "--no-block"}, services(res.Containers)...)
 		if _, err := m.userCmd(ctx, acc, "", "systemctl", args...); err != nil {
-			log.Printf("projekt %s/%s utworzony, ale start nie powiódł się: %v", account, req.Name, err)
+			log.Printf("project %s/%s created, but startup failed: %v", account, req.Name, err)
 		}
 	}
 	return &ProjectInfo{Project: p, Containers: m.infos(ctx, acc, res.Containers)}, nil
@@ -244,7 +245,7 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 	}
 	pi := findProject(ps, name)
 	if pi < 0 {
-		return nil, fmt.Errorf("%w: projekt %q", ErrNotFound, name)
+		return nil, fmt.Errorf("%w: project %q", ErrNotFound, name)
 	}
 	old := projectContainers(all, name)
 	var others []Container
@@ -254,7 +255,7 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 		}
 	}
 	if len(others)+len(res.Containers) > m.cfg.MaxContainers {
-		return nil, conflictf("przekroczono limit kontenerów (%d)", m.cfg.MaxContainers)
+		return nil, conflictf("container limit exceeded (%d)", m.cfg.MaxContainers)
 	}
 	oldByName := map[string]Container{}
 	for _, c := range old {
@@ -263,7 +264,7 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 	for i := range res.Containers {
 		c := &res.Containers[i]
 		if findContainer(others, c.Name) >= 0 {
-			return nil, conflictf("kontener %q już istnieje poza tym projektem", c.Name)
+			return nil, conflictf("container %q already exists outside this project", c.Name)
 		}
 		if o, ok := oldByName[c.Name]; ok {
 			c.CreatedAt = o.CreatedAt
@@ -275,7 +276,7 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 		return nil, err
 	}
 
-	// Błąd po zapisie nowych plików przywraca poprzednią, działającą definicję projektu.
+	// An error after writing the new files restores the previous working project definition.
 	restore := func() {
 		newNames := map[string]bool{}
 		for _, c := range res.Containers {
@@ -298,10 +299,10 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 	}
 	if err := m.writeRel(ctx, acc, composeRel(name), req.Compose); err != nil {
 		restore()
-		return nil, fmt.Errorf("zapis pliku compose: %w", err)
+		return nil, fmt.Errorf("writing Compose file: %w", err)
 	}
 
-	// usługi usunięte z pliku compose: zatrzymaj i usuń definicje
+	// Stop services removed from the Compose file and delete their definitions.
 	newNames := map[string]bool{}
 	for _, c := range res.Containers {
 		newNames[c.Name] = true
@@ -315,19 +316,19 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 	if len(removed) > 0 {
 		args := append([]string{"--user", "stop"}, services(removed)...)
 		if _, err := m.userCmd(ctx, acc, "", "systemctl", args...); err != nil {
-			log.Printf("update %s/%s: stop usuniętych usług: %v", account, name, err)
+			log.Printf("update %s/%s: stopping removed services: %v", account, name, err)
 		}
 		for _, c := range removed {
 			if err := m.removeRel(ctx, acc, unitFileRel(c.Name), envFileRel(c.Name)); err != nil {
-				log.Printf("update %s/%s: usuwanie %s: %v", account, name, c.Name, err)
+				log.Printf("update %s/%s: removing %s: %v", account, name, c.Name, err)
 			}
 		}
 		_, _ = m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload")
 	}
 
 	p := ps[pi]
-	// Wolumeny usunięte z pliku compose nadal istnieją w magazynie podmana (dane zostają),
-	// więc projekt pamięta wszystkie, żeby usunięcie z danymi mogło je skasować.
+	// Volumes removed from the Compose file remain in Podman's storage (their data is kept),
+	// so the project tracks all volumes to allow deleting them when purging project data.
 	p.Compose, p.Volumes, p.Warnings, p.UpdatedAt = req.Compose, mergeUnique(p.Volumes, res.Volumes), res.Warnings, m.now().UTC()
 	p.Services = nil
 	for _, c := range res.Containers {
@@ -354,7 +355,7 @@ func (m *Manager) ListProjects(ctx context.Context, account string) ([]ProjectIn
 	if err != nil {
 		return nil, err
 	}
-	infos := m.infos(ctx, acc, all) // jedno zapytanie o stany dla wszystkich kontenerów
+	infos := m.infos(ctx, acc, all) // Query the state of all containers at once.
 	out := make([]ProjectInfo, 0, len(ps))
 	for _, p := range ps {
 		pi := ProjectInfo{Project: p}
@@ -375,15 +376,15 @@ func (m *Manager) GetProject(ctx context.Context, account, name string) (*Projec
 	}
 	i := findProject(ps, name)
 	if i < 0 {
-		return nil, fmt.Errorf("%w: projekt %q", ErrNotFound, name)
+		return nil, fmt.Errorf("%w: project %q", ErrNotFound, name)
 	}
 	return &ProjectInfo{Project: ps[i], Containers: m.infos(ctx, acc, projectContainers(all, name))}, nil
 }
 
-// ProjectAction: start, stop lub restart wszystkich usług projektu.
+// ProjectAction starts, stops, or restarts all project services.
 func (m *Manager) ProjectAction(ctx context.Context, account, name, action string) error {
 	if action != "start" && action != "stop" && action != "restart" {
-		return invalidf("nieznana akcja %q", action)
+		return invalidf("unknown action %q", action)
 	}
 	defer m.lockAccount(account)()
 	acc, all, ps, err := m.loadProjectState(account)
@@ -391,7 +392,7 @@ func (m *Manager) ProjectAction(ctx context.Context, account, name, action strin
 		return err
 	}
 	if findProject(ps, name) < 0 {
-		return fmt.Errorf("%w: projekt %q", ErrNotFound, name)
+		return fmt.Errorf("%w: project %q", ErrNotFound, name)
 	}
 	cs := projectContainers(all, name)
 	if err := m.ensureUserManager(ctx, acc.UID); err != nil {
@@ -399,7 +400,7 @@ func (m *Manager) ProjectAction(ctx context.Context, account, name, action strin
 	}
 	args := []string{"--user", action}
 	if action != "stop" {
-		// start i restart odtwarzają pliki z rejestru (jedno przeładowanie dla całego projektu)
+		// Start and restart regenerate files from the registry (one reload for the whole project).
 		if err := m.applyDefinitions(ctx, acc, name, cs); err != nil {
 			return err
 		}
@@ -414,8 +415,8 @@ func (m *Manager) ProjectAction(ctx context.Context, account, name, action strin
 	return nil
 }
 
-// DeleteProject usuwa usługi, definicje i sieć projektu. Wolumeny nazwane i katalog
-// ~/podhost/<projekt> (dane bind mountów) zostają, chyba że purgeData=true.
+// DeleteProject removes services, definitions, and the project network. Named volumes and
+// ~/podhost/<project> (bind mount data) are kept unless purgeData is true.
 func (m *Manager) DeleteProject(ctx context.Context, account, name string, purgeData bool) error {
 	defer m.lockAccount(account)()
 	acc, all, ps, err := m.loadProjectState(account)
@@ -424,15 +425,15 @@ func (m *Manager) DeleteProject(ctx context.Context, account, name string, purge
 	}
 	pi := findProject(ps, name)
 	if pi < 0 {
-		return fmt.Errorf("%w: projekt %q", ErrNotFound, name)
+		return fmt.Errorf("%w: project %q", ErrNotFound, name)
 	}
 	cs := projectContainers(all, name)
 	if err := m.ensureUserManager(ctx, acc.UID); err != nil {
-		log.Printf("delete projekt %s/%s: %v", account, name, err)
+		log.Printf("delete project %s/%s: %v", account, name, err)
 	}
 	if len(cs) > 0 {
 		if _, err := m.userCmd(ctx, acc, "", "systemctl", append([]string{"--user", "stop"}, services(cs)...)...); err != nil {
-			log.Printf("delete projekt %s/%s: stop: %v", account, name, err)
+			log.Printf("delete project %s/%s: stop: %v", account, name, err)
 		}
 	}
 	var rels []string
@@ -441,7 +442,7 @@ func (m *Manager) DeleteProject(ctx context.Context, account, name string, purge
 	}
 	rels = append(rels, quadletDir+"/"+networkFile(name))
 	if err := m.removeRel(ctx, acc, rels...); err != nil {
-		return fmt.Errorf("usuwanie definicji projektu: %w", err)
+		return fmt.Errorf("removing project definitions: %w", err)
 	}
 	if _, err := m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload"); err != nil {
 		return fmt.Errorf("daemon-reload: %w", err)
@@ -451,17 +452,17 @@ func (m *Manager) DeleteProject(ctx context.Context, account, name string, purge
 	}
 	_, _ = m.userCmd(ctx, acc, "", "systemctl", "--user", "reset-failed", networkService(name))
 	if _, err := m.userCmd(ctx, acc, "", "podman", "network", "rm", "--force", networkName(name)); err != nil {
-		log.Printf("delete projekt %s/%s: usuwanie sieci: %v", account, name, err)
+		log.Printf("delete project %s/%s: removing network: %v", account, name, err)
 	}
 	if purgeData {
 		if vols := ps[pi].Volumes; len(vols) > 0 {
 			args := append([]string{"volume", "rm", "--force"}, vols...)
 			if _, err := m.userCmd(ctx, acc, "", "podman", args...); err != nil {
-				log.Printf("delete projekt %s/%s: usuwanie wolumenów: %v", account, name, err)
+				log.Printf("delete project %s/%s: removing volumes: %v", account, name, err)
 			}
 		}
 		if _, err := m.userCmd(ctx, acc, "", "sh", "-c", rmTreeScript, "sh", projectDirRel(name)); err != nil {
-			log.Printf("delete projekt %s/%s: usuwanie katalogu: %v", account, name, err)
+			log.Printf("delete project %s/%s: removing directory: %v", account, name, err)
 		}
 	}
 	var rest []Container
@@ -476,7 +477,7 @@ func (m *Manager) DeleteProject(ctx context.Context, account, name string, purge
 	return m.projects.save(account, append(ps[:pi], ps[pi+1:]...))
 }
 
-// Compose bez końcowych białych znaków (do wyświetlenia).
+// trimCompose removes trailing whitespace before display.
 func (p Project) ComposeText() string { return strings.TrimRight(p.Compose, "\n") + "\n" }
 
 func mergeUnique(a, b []string) []string {

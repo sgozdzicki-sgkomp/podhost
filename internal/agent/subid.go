@@ -8,11 +8,10 @@ import (
 
 // Edycja /etc/subuid i /etc/subgid (format: nazwa:start:liczba).
 //
-// Zakres konta jest wyliczany deterministycznie, więc operacja jest idempotentna.
-// Nie ma tu osobnej blokady pliku: wszystkie zmiany agenta są serializowane
-// przez Manager.mu, a samą podmianę pliku robimy atomowo (rename). Równoległa
-// ręczna edycja przez administratora (usermod/useradd) może się teoretycznie
-// ścigać z agentem.
+// An account's range is calculated deterministically, making this operation idempotent.
+// There is no separate file lock: agent changes are serialized by Manager.mu, and the
+// file is replaced atomically (rename). A concurrent manual edit by an administrator
+// (usermod/useradd) could theoretically race with the agent.
 
 func splitLines(data []byte) []string {
 	s := strings.TrimRight(string(data), "\n")
@@ -42,12 +41,12 @@ func parseSubLine(line string) (name string, start, count uint64, ok bool) {
 	return f[0], s, c, true
 }
 
-// ensureSubID gwarantuje, że `name` ma w pliku dokładnie jeden wpis start:count.
-// Inne wpisy tego konta (np. dopisane automatycznie przez useradd) są usuwane.
-// Jeśli zakres nachodzi na wpis innego konta, zwraca ErrConflict i nic nie zapisuje.
+// ensureSubID ensures that `name` has exactly one start:count entry in the file.
+// Other entries for this account (for example, those added automatically by useradd) are removed.
+// If the range overlaps another account's entry, ErrConflict is returned and nothing is written.
 func ensureSubID(path, name string, start, count uint64) error {
 	if count == 0 || start+count > maxSubID {
-		return invalidf("zakres subid %d+%d poza dozwolonym przedziałem", start, count)
+		return invalidf("subid range %d+%d is outside the allowed range", start, count)
 	}
 	data, mode, err := readFileIfExists(path)
 	if err != nil {
@@ -66,18 +65,18 @@ func ensureSubID(path, name string, start, count uint64) error {
 			continue
 		}
 		if ok && s < start+count && start < s+c {
-			return conflictf("zakres %d+%d nachodzi na wpis %q w %s", start, count, ln, path)
+			return conflictf("range %d+%d overlaps entry %q in %s", start, count, ln, path)
 		}
 		out = append(out, ln)
 	}
 	if same == 1 && other == 0 {
-		return nil // już poprawnie
+		return nil // Already correct.
 	}
 	out = append(out, fmt.Sprintf("%s:%d:%d", name, start, count))
 	return writeFileAtomic(path, joinLines(out), mode)
 }
 
-// removeSubID usuwa wszystkie wpisy konta; brak wpisu nie jest błędem.
+// removeSubID removes all entries for an account; a missing entry is not an error.
 func removeSubID(path, name string) error {
 	data, mode, err := readFileIfExists(path)
 	if err != nil {

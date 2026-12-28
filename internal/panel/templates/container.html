@@ -1,49 +1,49 @@
 {{define "content"}}
 {{with .Container}}
-<p><a href="/containers">← wszystkie kontenery</a></p>
+<p><a href="/containers">← All containers</a></p>
 <h1>{{.Name}} <span class="badge {{stateClass .State}}">{{stateLabel .State}}</span></h1>
 
 <section class="card">
   <table class="kv">
     <tr><th>Obraz</th><td><code>{{.Image}}</code></td></tr>
-    <tr><th>Stan</th><td>{{stateLabel .State}}{{if .Detail}} <small class="muted">({{.Detail}})</small>{{end}}</td></tr>
-    {{if .Project}}<tr><th>Projekt</th><td><a href="/projects/{{.Project}}">{{.Project}}</a> (usługa <code>{{.Service}}</code>)</td></tr>{{end}}
-    <tr><th>Komenda</th><td>{{if .Command}}<code>{{cmdText .Command}}</code>{{else}}<span class="muted">domyślna z obrazu</span>{{end}}{{if .Interactive}} <span class="badge st-off">tryb interaktywny</span>{{end}}</td></tr>
-    <tr><th>Zmienne</th><td>{{range $k, $v := .Env}}<code>{{$k}}</code> {{else}}<span class="muted">brak</span>{{end}}{{if .Env}}<small class="muted">(wartości ukryte)</small>{{end}}</td></tr>
+    <tr><th>Status</th><td>{{stateLabel .State}}{{if .Detail}} <small class="muted">({{.Detail}})</small>{{end}}</td></tr>
+    {{if .Project}}<tr><th>Project</th><td><a href="/projects/{{.Project}}">{{.Project}}</a> (service <code>{{.Service}}</code>)</td></tr>{{end}}
+    <tr><th>Command</th><td>{{if .Command}}<code>{{cmdText .Command}}</code>{{else}}<span class="muted">image default</span>{{end}}{{if .Interactive}} <span class="badge st-off">interactive mode</span>{{end}}</td></tr>
+    <tr><th>Environment</th><td>{{range $k, $v := .Env}}<code>{{$k}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Env}}<small class="muted">(values hidden)</small>{{end}}</td></tr>
     {{range .Mounts}}<tr><th>Wolumen</th><td><code>{{.Source}}</code> → <code>{{.Target}}</code>{{if .Options}} <small class="muted">({{.Options}})</small>{{end}}</td></tr>{{end}}
-    <tr><th>Trwałe dane</th><td>{{if .DataPath}}<code>{{.DataPath}}</code>{{else}}<span class="muted">brak (system plików znika po zatrzymaniu)</span>{{end}}</td></tr>
-    <tr><th>Utworzono</th><td>{{date .CreatedAt}}</td></tr>
+    <tr><th>Persistent data</th><td>{{if .DataPath}}<code>{{.DataPath}}</code>{{else}}<span class="muted">none (the filesystem is discarded when stopped)</span>{{end}}</td></tr>
+    <tr><th>Created</th><td>{{date .CreatedAt}}</td></tr>
   </table>
   <div class="actions">
-    {{if eq .State "active"}}<a class="btn" href="/containers/{{.Name}}/shell">Otwórz terminal</a>{{end}}
-    <form class="inline" method="post" action="/containers/{{.Name}}/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Uruchom</button></form>
-    <form class="inline" method="post" action="/containers/{{.Name}}/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Restartuj</button></form>
-    <form class="inline" method="post" action="/containers/{{.Name}}/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Zatrzymaj</button></form>
+    {{if eq .State "active"}}<a class="btn" href="/containers/{{.Name}}/shell">Open terminal</a>{{end}}
+    <form class="inline" method="post" action="/containers/{{.Name}}/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Start</button></form>
+    <form class="inline" method="post" action="/containers/{{.Name}}/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Restart</button></form>
+    <form class="inline" method="post" action="/containers/{{.Name}}/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Stop</button></form>
   </div>
 </section>
 
 <section class="card">
-  <h2>Logi</h2>
-  <h3>Kontener</h3>
-  {{if $.Logs.Container}}<pre>{{$.Logs.Container}}</pre>{{else}}<p class="muted">Brak wyjścia kontenera.</p>{{end}}
-  <h3>Usługa (pobieranie obrazu, błędy startu)</h3>
-  {{if $.Logs.Service}}<pre>{{$.Logs.Service}}</pre>{{else}}<p class="muted">Brak wpisów.</p>{{end}}
-  <p class="muted"><a href="/containers/{{.Name}}">Odśwież</a></p>
+  <h2>Logs</h2>
+  <h3>Container</h3>
+  {{if $.Logs.Container}}<pre>{{$.Logs.Container}}</pre>{{else}}<p class="muted">No container output.</p>{{end}}
+  <h3>Service (image pulls and startup errors)</h3>
+  {{if $.Logs.Service}}<pre>{{$.Logs.Service}}</pre>{{else}}<p class="muted">No log entries.</p>{{end}}
+  <p class="muted"><a href="/containers/{{.Name}}">Refresh</a></p>
 </section>
 
 {{if .Project}}
 <section class="card">
-  <h2>Usuwanie</h2>
-  <p class="muted">Ten kontener należy do projektu <a href="/projects/{{.Project}}">{{.Project}}</a>. Aby go usunąć, zmień plik compose albo usuń cały projekt.</p>
+  <h2>Removal</h2>
+  <p class="muted">This container belongs to project <a href="/projects/{{.Project}}">{{.Project}}</a>. To remove it, edit the Compose file or delete the entire project.</p>
 </section>
 {{else}}
 <section class="card danger">
-  <h2>Usuń kontener</h2>
+  <h2>Delete container</h2>
   <form method="post" action="/containers/{{.Name}}/delete" autocomplete="off">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    {{if .DataPath}}<label class="check"><input type="checkbox" name="purge_data"> Usuń też trwałe dane (<b>bezpowrotnie</b>)</label>{{end}}
-    <label>Aby potwierdzić, wpisz <code>{{.Name}}</code> <input name="confirm_name" required placeholder="{{.Name}}"></label>
-    <button type="submit" class="btn-danger">Usuń kontener</button>
+    {{if .DataPath}}<label class="check"><input type="checkbox" name="purge_data"> Also delete persistent data (<b>permanently</b>)</label>{{end}}
+    <label>To confirm, enter <code>{{.Name}}</code> <input name="confirm_name" required placeholder="{{.Name}}"></label>
+    <button type="submit" class="btn-danger">Delete container</button>
   </form>
 </section>
 {{end}}

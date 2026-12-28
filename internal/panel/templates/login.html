@@ -1,15 +1,15 @@
 {{define "content"}}
 <section class="card narrow">
-  <h1>Logowanie</h1>
+  <h1>Sign in</h1>
   <form method="post" action="/login">
-    <label>Nazwa użytkownika
+    <label>Username
       <input name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
     </label>
-    <label>Hasło
+    <label>Password
       <input name="password" type="password" autocomplete="current-password" required>
     </label>
-    <button type="submit">Zaloguj</button>
+    <button type="submit">Sign in</button>
   </form>
-  <p class="muted">Użyj hasła systemowego swojego konta. Administratorzy to członkowie grupy <code>podhost-admin</code>.</p>
+  <p class="muted">Use your system account password. Administrators are members of the <code>podhost-admin</code> group.</p>
 </section>
 {{end}}

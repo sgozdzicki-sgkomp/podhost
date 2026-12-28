@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// Błędy domenowe, mapowane przez serwer HTTP na kody 400/404/409.
+// Domain errors mapped by the HTTP server to status codes 400, 404, and 409.
 var (
 	ErrInvalid  = errors.New("invalid request")
 	ErrNotFound = errors.New("not found")

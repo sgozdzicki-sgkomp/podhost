@@ -15,7 +15,7 @@ type PeerCred struct {
 	PID int32
 }
 
-// Poza Linuksem agent nie jest wspierany: brak danych peera = odmowa dostępu.
+// The agent is unsupported outside Linux: without peer credentials, access is denied.
 func peerFromContext(context.Context) (PeerCred, bool) { return PeerCred{}, false }
 
 func connContext(ctx context.Context, _ net.Conn) context.Context { return ctx }

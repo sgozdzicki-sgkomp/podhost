@@ -85,11 +85,11 @@ type resizeMsg struct {
 	Rows int    `json:"rows"`
 }
 
-// shell: WebSocket do terminala w kontenerze. Ramki binarne to bajty terminala w obie
-// strony; ramka tekstowa {"type":"resize","cols":N,"rows":N} zmienia rozmiar okna.
-// Sesja kończy się po zamknięciu połączenia, wyjściu powłoki, bezczynności (ShellIdle)
-// lub po ShellMax. Zakończenie zawsze idzie przez conn.Close (z powodem dla klienta),
-// bo anulowanie kontekstu I/O zrywałoby połączenie bez ramki zamknięcia.
+// shell: WebSocket terminal in the container. Binary frames carry terminal bytes in both
+// directions; a text frame {"type":"resize","cols":N,"rows":N} changes the window size.
+// The session ends when the connection closes, the shell exits, the session is idle
+// for ShellIdle, or ShellMax is reached. Always close via conn.Close (with a reason)
+// because cancelling the I/O context would drop the connection without a close frame.
 func (s *Server) shell(w http.ResponseWriter, r *http.Request) {
 	account, name := r.PathValue("name"), r.PathValue("c")
 	p, release, err := s.mgr.OpenShell(r.Context(), account, name, sizeParam(r, "cols", 80), sizeParam(r, "rows", 24))
@@ -112,7 +112,7 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request) {
 	var (
 		once     sync.Once
 		reasonMu sync.Mutex
-		reason   = "połączenie zamknięte"
+		reason   = "connection closed"
 		over     = make(chan struct{})
 	)
 	closeWith := func(why string) {
@@ -127,7 +127,7 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request) {
 
 	maxT := time.AfterFunc(s.mgr.cfg.ShellMax, func() { closeWith("limit czasu sesji") })
 	defer maxT.Stop()
-	idle := time.AfterFunc(s.mgr.cfg.ShellIdle, func() { closeWith("zamknięto z powodu bezczynności") })
+	idle := time.AfterFunc(s.mgr.cfg.ShellIdle, func() { closeWith("closed due to inactivity") })
 	defer idle.Stop()
 
 	// PTY -> WebSocket
@@ -147,7 +147,7 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	// koniec procesu albo wyjścia => zamknij (z chwilą na dopisanie reszty wyjścia)
+	// Close after the process exits, allowing time for any remaining output to arrive.
 	go func() {
 		select {
 		case <-readerDone:
@@ -159,7 +159,7 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request) {
 		case <-over:
 			return
 		}
-		closeWith("powłoka zakończona")
+		closeWith("shell exited")
 	}()
 
 	// WebSocket -> PTY
@@ -172,7 +172,7 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request) {
 		switch typ {
 		case websocket.MessageBinary:
 			if _, err := p.Write(data); err != nil {
-				closeWith("błąd zapisu do terminala")
+				closeWith("terminal write error")
 			}
 		case websocket.MessageText:
 			var m resizeMsg
@@ -186,5 +186,5 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request) {
 	reasonMu.Lock()
 	why := reason
 	reasonMu.Unlock()
-	log.Printf("shell: koniec account=%q container=%q powód=%q czas=%s", account, name, why, time.Since(start).Round(time.Second))
+	log.Printf("shell: ended account=%q container=%q reason=%q duration=%s", account, name, why, time.Since(start).Round(time.Second))
 }

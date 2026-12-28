@@ -12,28 +12,27 @@ import (
 	"syscall"
 )
 
-// Runner uruchamia zewnętrzne polecenia. Agent nigdy nie używa powłoki:
-// argumenty są przekazywane bezpośrednio, a nazwy kont/limity przechodzą
-// wcześniej ścisłą walidację.
+// Runner executes external commands. The agent never invokes a shell:
+// arguments are passed directly, and account names and limits are validated first.
 type Runner interface {
 	Run(ctx context.Context, name string, args ...string) (stdout string, err error)
-	// RunInput przekazuje stdin (np. hasło). Sekrety NIGDY nie trafiają do argumentów polecenia.
+	// RunInput passes data through stdin (for example, a password). Secrets NEVER go in command arguments.
 	RunInput(ctx context.Context, stdin string, name string, args ...string) (stdout string, err error)
-	// RunAs uruchamia polecenie z uprawnieniami użytkownika (setuid/setgid, bez grup roota)
-	// i w środowisku jego sesji (XDG_RUNTIME_DIR, magistrala D-Bus użytkownika).
-	// Dzięki temu wszystkie operacje na plikach i kontenerach klienta wykonuje on sam,
-	// a nie root: atak przez symlinki w katalogu domowym nie daje niczego ponad jego uprawnienia.
+	// RunAs runs a command with the user's permissions (setuid/setgid, without root groups)
+	// and session environment (XDG_RUNTIME_DIR and the user D-Bus session).
+	// This ensures the customer performs all operations on their files and containers.
+	// Running as the customer ensures symlink attacks in the home directory cannot exceed their permissions.
 	RunAs(ctx context.Context, c Cred, stdin string, name string, args ...string) (stdout string, err error)
 }
 
-// Cred identyfikuje użytkownika, w imieniu którego agent uruchamia polecenia.
+// Cred identifies the user on whose behalf the agent runs commands.
 type Cred struct {
 	Name     string
 	UID, GID uint32
 	Home     string
 }
 
-// env zwraca środowisko sesji użytkownika; user manager systemd musi działać (linger).
+// env returns the user's session environment; the systemd user manager must be running (linger).
 func (c Cred) env() []string {
 	rt := fmt.Sprintf("/run/user/%d", c.UID)
 	return []string{
@@ -44,7 +43,7 @@ func (c Cred) env() []string {
 	}
 }
 
-// sysProcAttr zwraca nil, gdy proces już działa jako ten użytkownik (np. w testach).
+// sysProcAttr returns nil when the process already runs as that user (for example, in tests).
 func (c Cred) sysProcAttr() *syscall.SysProcAttr {
 	if uint32(os.Geteuid()) == c.UID && uint32(os.Getegid()) == c.GID {
 		return nil
@@ -52,7 +51,7 @@ func (c Cred) sysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: c.UID, Gid: c.GID, Groups: []uint32{}}}
 }
 
-// CmdError opisuje nieudane polecenie.
+// CmdError describes a failed command.
 type CmdError struct {
 	Cmd      string
 	Args     []string
@@ -76,7 +75,7 @@ func lookupBinary(name string) (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("polecenie %q nie znalezione w %v", name, searchDirs)
+	return "", fmt.Errorf("command %q not found in %v", name, searchDirs)
 }
 
 // ExecRunner to produkcyjna implementacja Runner.

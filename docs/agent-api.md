@@ -1,104 +1,158 @@
-# podhost-agent – API
+# `podhost-agent` API
 
-Agent nasłuchuje na gnieździe unixowym `/run/podhost/agent.sock` (root:podhost, 0660).
-Dostęp mają tylko procesy z UID roota i użytkownika `podhost` (weryfikacja `SO_PEERCRED`,
-nie da się jej podrobić nagłówkiem). Każde żądanie modyfikujące trafia do journald
-(`journalctl -u podhost-agent | grep audit`).
+The agent listens on the Unix socket `/run/podhost/agent.sock`, normally owned
+by `root:podhost` with mode `0660`. Only root and the configured panel user's
+UID are allowed to connect. The server verifies peers with Linux
+`SO_PEERCRED`; an HTTP header cannot spoof this identity.
 
-    S="--unix-socket /run/podhost/agent.sock"
+Mutating requests are written to the system journal. Inspect them with:
 
-| Metoda | Ścieżka | Opis |
-|---|---|---|
-| GET | `/healthz` | `ok` |
-| GET/POST | `/v1/accounts/{name}/containers` | lista / utworzenie kontenera (`{"name","image","env","data_path","command":["arg",...],"interactive","start"}`) |
-| GET | `/v1/accounts/{name}/containers/{c}` | stan kontenera |
-| POST | `/v1/accounts/{name}/containers/{c}/{start\|stop\|restart}` | akcja (start i restart są asynchroniczne) |
-| DELETE | `/v1/accounts/{name}/containers/{c}[?purge_data=true]` | usunięcie kontenera (opcjonalnie z wolumenem) |
-| GET | `/v1/accounts/{name}/containers/{c}/logs?lines=N` | logi usługi i kontenera |
-| GET/POST | `/v1/accounts/{name}/projects` | lista / utworzenie projektu z pliku compose (`{"name","compose":"<yaml>","start"}`) |
-| GET/PUT | `/v1/accounts/{name}/projects/{p}` | szczegóły / aktualizacja pliku (`{"compose","restart"}`) |
-| POST | `/v1/accounts/{name}/projects/{p}/{start\|stop\|restart}` | akcja na wszystkich usługach |
-| DELETE | `/v1/accounts/{name}/projects/{p}[?purge_data=true]` | usunięcie projektu (opcjonalnie z wolumenami i katalogiem) |
-| GET (WebSocket) | `/v1/accounts/{name}/containers/{c}/shell?cols=&rows=` | terminal (ramki binarne = bajty, tekstowe `{"type":"resize",...}`) |
-| POST | `/v1/auth` | weryfikacja hasła systemowego i roli (dla panelu) |
-| GET | `/v1/accounts` | lista kont zarządzanych |
-| POST | `/v1/accounts` | utwórz konto lokalne (`useradd`) i skonfiguruj |
-| GET | `/v1/accounts/{name}` | rekord konta |
-| POST | `/v1/accounts/{name}/adopt` | przejmij istniejące konto z NSS (LDAP/sssd) |
-| PUT | `/v1/accounts/{name}/limits` | zastąp limity zasobów |
-| PUT | `/v1/accounts/{name}/password` | ustaw hasło konta lokalnego (`chpasswd`, hasło przez stdin) |
-| DELETE | `/v1/accounts/{name}[?purge=true]` | wyłącz/usuń konto |
+```sh
+sudo journalctl -u podhost-agent | grep audit
+```
 
-Kody: 200/201/204 sukces, 400 błędne dane, 401 złe logowanie, 403 obcy peer, 404 brak, 409 konflikt,
-429 za dużo nieudanych logowań, 500 błąd wewnętrzny
-(szczegóły tylko w logu).
+The API uses HTTP over the Unix socket. For example:
 
-## Przykłady
+```sh
+S="--unix-socket /run/podhost/agent.sock"
+sudo curl $S http://localhost/healthz
+```
 
-    # konto lokalne z limitami
-    sudo curl $S -X POST http://x/v1/accounts \
-      -d '{"name":"alice","limits":{"memory_max":"512M","cpu_quota":"50%","tasks_max":"256","io_weight":100}}'
+## Endpoints
 
-    # konto z LDAP (musi być widoczne w `getent passwd` i mieścić się w zakresie UID agenta)
-    sudo curl $S -X POST http://x/v1/accounts/bob/adopt -d '{"limits":{"memory_max":"1G"}}'
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/healthz` | Health check; returns `ok`. |
+| `GET`, `POST` | `/v1/accounts/{name}/containers` | List or create a container. Create body: `{"name","image","env","data_path","command":["arg",...],"interactive","start"}`. |
+| `GET` | `/v1/accounts/{name}/containers/{container}` | Get container details and state. |
+| `POST` | `/v1/accounts/{name}/containers/{container}/{start\|stop\|restart}` | Start, stop, or restart a container. Start and restart are asynchronous. |
+| `DELETE` | `/v1/accounts/{name}/containers/{container}[?purge_data=true]` | Delete a container; optionally delete its data volume. |
+| `GET` | `/v1/accounts/{name}/containers/{container}/logs?lines=N` | Read service and container logs. |
+| `GET`, `POST` | `/v1/accounts/{name}/projects` | List or create a Compose project. Create body: `{"name","compose":"<yaml>","start"}`. |
+| `GET`, `PUT` | `/v1/accounts/{name}/projects/{project}` | Get project details or update its Compose file. Update body: `{"compose","restart"}`. |
+| `POST` | `/v1/accounts/{name}/projects/{project}/{start\|stop\|restart}` | Apply an action to all project services. |
+| `DELETE` | `/v1/accounts/{name}/projects/{project}[?purge_data=true]` | Delete a project; optionally delete its volumes and data directory. |
+| `GET` (WebSocket) | `/v1/accounts/{name}/containers/{container}/shell?cols=&rows=` | Open a terminal. Binary frames carry bytes; text frames use `{"type":"resize",...}`. |
+| `POST` | `/v1/auth` | Verify a system password and return the user's role for the panel. |
+| `GET` | `/v1/accounts` | List managed accounts. |
+| `POST` | `/v1/accounts` | Create and configure a local account (`useradd`). |
+| `GET` | `/v1/accounts/{name}` | Get an account record. |
+| `POST` | `/v1/accounts/{name}/adopt` | Adopt an existing account visible through NSS (for example, LDAP/sssd). |
+| `PUT` | `/v1/accounts/{name}/limits` | Replace all resource limits. |
+| `PUT` | `/v1/accounts/{name}/password` | Set a local account password (`chpasswd`; password is sent on stdin). |
+| `DELETE` | `/v1/accounts/{name}[?purge=true]` | Disable/remove a managed account. |
 
-    # zmiana limitów (zastępuje wszystkie poprzednie)
-    sudo curl $S -X PUT http://x/v1/accounts/alice/limits -d '{"memory_max":"1G","cpu_quota":"100%"}'
+Account-specific paths are available only for accounts managed by the agent.
+The panel scopes customer requests to the account in the authenticated
+session.
 
-    # usunięcie konta bez kasowania danych / razem z katalogiem domowym
-    sudo curl $S -X DELETE http://x/v1/accounts/alice
-    sudo curl $S -X DELETE 'http://x/v1/accounts/alice?purge=true'
+## Status codes
 
-## Co robi `POST /v1/accounts`
+| Status | Meaning |
+| --- | --- |
+| `200`, `201`, `204` | Success. |
+| `400` | Invalid request or validation error. |
+| `401` | Authentication failed. |
+| `403` | The socket peer is not allowed. |
+| `404` | Resource not found. |
+| `409` | Conflict, such as a duplicate name or a resource limit. |
+| `429` | Too many failed authentication attempts. |
+| `500` | Internal error; details are written to the journal, not returned to the client. |
 
-1. Walidacja nazwy (`^[a-z][a-z0-9_-]{1,30}$`, bez nazw zarezerwowanych) i limitów.
-2. `useradd --create-home --user-group -K UID_MIN=.. -K UID_MAX=..` – UID z zakresu agenta, konto bez hasła.
-3. Katalog domowy `0700`.
-4. Wpis w `/etc/subuid` i `/etc/subgid`: `start = SUBID_BASE + (uid-UID_MIN)*SUBID_COUNT`.
-   Wpisy dopisane automatycznie przez `useradd` są zastępowane; nachodzenie na cudzy zakres = 409.
-5. `loginctl enable-linger` – kontenery działają bez zalogowanego użytkownika.
-6. `systemctl set-property user-UID.slice MemoryMax= CPUQuota= TasksMax= IOWeight=`.
-7. Rekord w `/var/lib/podhost-agent/accounts/<name>.json`.
+## Account management
 
-Błąd na dowolnym kroku cofa wszystko (`userdel --remove`, wpisy subid, linger, limity).
+Create a local account with limits:
 
-## Logowanie (`POST /v1/auth`)
+```sh
+sudo curl $S -X POST http://localhost/v1/accounts \
+  -d '{"name":"alice","limits":{"memory_max":"512M","cpu_quota":"50%","tasks_max":"256","io_weight":100}}'
+```
 
-    curl $S -X POST http://x/v1/auth -d '{"username":"alice","password":"..."}'
-    # 200 {"name":"alice","uid":10000,"role":"customer"}   albo 401 / 429
+Adopt an LDAP/NSS account. It must be visible through `getent passwd` and its
+UID must fall within the agent's configured range:
 
-Hasło sprawdza `unix_chkpwd` (część PAM) uruchamiany jako root – bez CGO i bez czytania
-`/etc/shadow` przez panel. Role:
+```sh
+sudo curl $S -X POST http://localhost/v1/accounts/bob/adopt \
+  -d '{"limits":{"memory_max":"1G"}}'
+```
 
-- `admin` – członek grupy `podhost-admin` (`PODHOST_ADMIN_GROUP`), także przez grupę podstawową,
-- `customer` – konto z rekordem w rejestrze agenta (i zgodnym UID),
-- każdy inny (root, konta usług, zwykli użytkownicy) dostaje 401 nawet z poprawnym hasłem.
+Replace all limits for an account:
 
-Ochrona: 5 błędnych prób na konto w 10 minut = 429 (także dla poprawnego hasła), stałe opóźnienie
-300 ms po porażce, jednakowa odpowiedź dla „brak konta” i „złe hasło”. Hasła nie trafiają do
-argumentów poleceń ani do logów.
+```sh
+sudo curl $S -X PUT http://localhost/v1/accounts/alice/limits \
+  -d '{"memory_max":"1G","cpu_quota":"100%"}'
+```
 
-## Zasady bezpieczeństwa
+Delete an account while keeping its home directory, or explicitly purge a
+local account's home directory:
 
-- Agent zarządza **wyłącznie** kontami z własnym rejestrem; `DELETE` na koncie bez rekordu to 404.
-  Rejestr jest w katalogu niedostępnym dla panelu.
-- Konta spoza zakresu UID (`root`, systemowe, zwykli użytkownicy) są odrzucane także przy `adopt`.
-- Konta zewnętrzne (LDAP) są tylko „odpinane”: agent nigdy nie wywołuje dla nich `userdel`
-  ani nie kasuje ich katalogu domowego.
-- `DELETE` bez `purge` nie kasuje danych klienta.
-- Polecenia są uruchamiane bez powłoki, ze stałym `PATH`, z limitem 30 s; wejście przechodzi
-  walidację whitelistową.
-- Operacje modyfikujące kończą się nawet po rozłączeniu klienta (brak stanu połowicznego).
+```sh
+sudo curl $S -X DELETE http://localhost/v1/accounts/alice
+sudo curl $S -X DELETE 'http://localhost/v1/accounts/alice?purge=true'
+```
 
-## Znane ograniczenia
+`POST /v1/accounts` validates the account name (`^[a-z][a-z0-9_-]{1,30}$`)
+and requested limits, creates a local account in the configured UID range
+without a password, sets its home directory to mode `0700`, assigns the
+calculated `/etc/subuid` and `/etc/subgid` ranges, enables systemd linger,
+applies cgroup limits, and writes a record under
+`/var/lib/podhost-agent/accounts/`. A conflicting subordinate-ID range returns
+`409`. If provisioning fails, the agent attempts to roll back the created user,
+subordinate-ID entries, linger state, limits, and registry record.
 
-- **Konta LDAP/sssd nie zalogują się do panelu**: ich hasła nie leżą w `/etc/shadow`, a `unix_chkpwd`
-  nie rozmawia z sssd. Potrzebny jest backend PAM (`pam_authenticate`) – następny krok.
-  Konta LDAP można już przejmować (`adopt`) i limitować, ale tylko administrator zarządza nimi z panelu.
+## Authentication
 
-- Brak limitu dysku (quota XFS/project quota) – następny krok.
-- `/etc/subuid` jest podmieniany atomowo, ale bez blokady zgodnej z `useradd`/`usermod`;
-  równoległa ręczna edycja tych plików może się ścigać z agentem.
-- Odczyt kont z NSS idzie przez `getent`; przy LDAP pilnuj, żeby sssd startował przed agentem
-  (jednostka ma `After=nss-user-lookup.target`).
-- Restart user managera po `set-property` nie jest wymuszany; limity działają od razu na aktywnym slice.
+`POST /v1/auth` accepts a username and system password:
+
+```sh
+curl $S -X POST http://localhost/v1/auth \
+  -d '{"username":"alice","password":"..."}'
+```
+
+A successful response contains the user's name, UID, and role, for example:
+`{"name":"alice","uid":10000,"role":"customer"}`. Authentication uses
+`unix_chkpwd` as root. The panel does not read `/etc/shadow`, and passwords are
+not included in command-line arguments or logs.
+
+Roles:
+
+- `admin`: a member of the configured administrator group (default:
+  `podhost-admin`), including membership through the primary group.
+- `customer`: an account present in the agent registry with a matching UID.
+- All other accounts, including root, system accounts, and unmanaged users,
+  are denied even when their password is correct.
+
+Five failed attempts for an account within ten minutes trigger a ten-minute
+lockout, including for otherwise correct credentials. Failed attempts incur a
+fixed 300 ms delay. Unknown accounts and incorrect passwords receive the same
+response.
+
+## Security and ownership rules
+
+- The agent manages only accounts with its own registry record. Deleting an
+  account without a record returns `404`. The registry is inaccessible to the
+  panel.
+- Accounts outside the configured UID range—including root and ordinary system
+  accounts—are rejected, including during adoption.
+- External accounts such as LDAP users are detached from Podhost; the agent
+  never calls `userdel` for them or removes their home directories.
+- Deleting an account without `purge=true` does not remove customer data.
+- Host commands run without a shell, with a fixed `PATH`, a 30-second timeout,
+  and validated inputs.
+- Mutating operations are detached from the client request and finish even if
+  the client disconnects, avoiding partially applied state.
+
+## Known limitations
+
+- LDAP/sssd accounts cannot sign in to the panel yet. Their passwords are not
+  in `/etc/shadow`, and `unix_chkpwd` does not authenticate through sssd.
+  Authentication through a PAM backend is needed. Adopted LDAP accounts can
+  still be managed by an administrator.
+- Disk quotas (such as XFS/project quotas) are not implemented.
+- `/etc/subuid` and `/etc/subgid` are replaced atomically, but the agent does
+  not use a lock shared with `useradd`/`usermod`; concurrent manual edits may
+  race with agent operations.
+- NSS account lookups use `getent`. For LDAP, ensure sssd starts before the
+  agent; the systemd unit orders it after `nss-user-lookup.target`.
+- The agent does not force a user-manager restart after `systemctl
+  set-property`; limits apply immediately to an active slice.

@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 )
 
-// writeFileAtomic zapisuje plik przez plik tymczasowy w tym samym katalogu + rename.
+// writeFileAtomic writes a file through a temporary file in the same directory, then renames it.
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".podhost-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name()) // po udanym rename to no-op
+	defer os.Remove(tmp.Name()) // This is a no-op after a successful rename.
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return err

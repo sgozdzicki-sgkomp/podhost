@@ -54,19 +54,19 @@ func TestAuthenticateCustomer(t *testing.T) {
 func TestAuthenticateDenied(t *testing.T) {
 	m, fr := setupAuth(t)
 	ctx := context.Background()
-	// root i konto usługi mają poprawne hasło, ale nie są ani adminem, ani klientem
+	// Root and a service account have valid passwords but are neither admins nor customers.
 	for _, u := range []string{"root", "daemon2"} {
 		if _, err := m.Authenticate(ctx, u, goodPW); !errors.Is(err, ErrAuth) {
-			t.Errorf("%s: oczekiwano ErrAuth, jest %v", u, err)
+			t.Errorf("%s: expected ErrAuth, got %v", u, err)
 		}
 	}
-	// zły login, nieistniejący, puste hasło, niepoprawna nazwa
+	// Invalid username, nonexistent user, empty password, and invalid name.
 	for _, c := range [][2]string{{"moon", "zle"}, {"ghost", goodPW}, {"moon", ""}, {"../etc", goodPW}, {"Moon", goodPW}} {
 		if _, err := m.Authenticate(ctx, c[0], c[1]); !errors.Is(err, ErrAuth) {
-			t.Errorf("%v: oczekiwano ErrAuth, jest %v", c, err)
+			t.Errorf("%v: expected ErrAuth, got %v", c, err)
 		}
 	}
-	// rekord klienta po zmianie UID-a jest nieważny
+	// A customer record becomes invalid when the UID changes.
 	m.Create(ctx, CreateRequest{Name: "bob", Password: goodPW})
 	fr.users["bob"] = "bob:x:10999:10999::/home/bob:/bin/bash"
 	if _, err := m.Authenticate(ctx, "bob", goodPW); !errors.Is(err, ErrAuth) {
@@ -79,14 +79,14 @@ func TestAuthenticateRateLimit(t *testing.T) {
 	ctx := context.Background()
 	for i := 0; i < 5; i++ {
 		if _, err := m.Authenticate(ctx, "moon", "zle-haslo"); !errors.Is(err, ErrAuth) {
-			t.Fatalf("próba %d: %v", i, err)
+			t.Fatalf("attempt %d: %v", i, err)
 		}
 	}
-	// teraz nawet poprawne hasło jest blokowane
+	// Even a correct password is blocked now.
 	if _, err := m.Authenticate(ctx, "moon", goodPW); !errors.Is(err, ErrRateLimited) {
-		t.Fatalf("oczekiwano ErrRateLimited, jest %v", err)
+		t.Fatalf("expected ErrRateLimited, got %v", err)
 	}
-	// inne konto nie jest dotknięte
+	// Other accounts are unaffected.
 	fr := m.run.(*fakeRunner)
 	fr.users["ola"] = "ola:x:1001:990::/home/ola:/bin/bash"
 	fr.passwords["ola"] = goodPW
@@ -98,9 +98,9 @@ func TestAuthenticateRateLimit(t *testing.T) {
 func TestAuthenticateMissingHelperIsServerError(t *testing.T) {
 	m, fr := setupAuth(t)
 	fr.failOn = "unix_chkpwd"
-	// failOn zwraca CmdError z exit 1 (jak zły login) – sprawdzamy, że to nie daje sukcesu
+	// failOn returns CmdError with exit code 1 (as for an invalid login); verify it is not treated as success.
 	if _, err := m.Authenticate(context.Background(), "moon", goodPW); err == nil {
-		t.Fatal("oczekiwano błędu")
+		t.Fatal("expected an error")
 	}
 }
 
@@ -110,20 +110,20 @@ func TestCreateWithPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fr.passwords["alice"] != goodPW {
-		t.Fatal("hasło nie ustawione")
+		t.Fatal("password was not set")
 	}
 	for _, c := range fr.calls {
 		if strings.Contains(c, goodPW) {
-			t.Fatalf("hasło wyciekło do argumentów polecenia: %q", c)
+			t.Fatalf("password leaked into command arguments: %q", c)
 		}
 	}
-	// za krótkie hasło odrzucone zanim cokolwiek się wykona
+	// A too-short password is rejected before any command is executed.
 	fr.calls = nil
 	if _, err := m.Create(context.Background(), CreateRequest{Name: "carl", Password: "krotkie"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("%v", err)
 	}
 	if len(fr.calls) != 0 {
-		t.Errorf("walidacja hasła powinna być przed poleceniami: %v", fr.calls)
+		t.Errorf("password validation should happen before commands: %v", fr.calls)
 	}
 }
 
@@ -135,7 +135,7 @@ func TestSetPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fr.passwords["alice"] != "Nowe-Haslo-456!" {
-		t.Error("hasło nie zmienione")
+		t.Error("password was not changed")
 	}
 	for _, bad := range []string{"", "krotkie", "ma\nnowa-linia-123", strings.Repeat("x", 200)} {
 		if err := m.SetPassword(ctx, "alice", bad); !errors.Is(err, ErrInvalid) {
@@ -143,14 +143,14 @@ func TestSetPassword(t *testing.T) {
 		}
 	}
 	if err := m.SetPassword(ctx, "moon", goodPW); !errors.Is(err, ErrNotFound) {
-		t.Errorf("konto bez rekordu: %v", err)
+		t.Errorf("account without a record: %v", err)
 	}
-	// konto zewnętrzne (LDAP): hasło poza panelem
+	// External (LDAP) account: its password is managed outside the panel.
 	fr.users["ext"] = "ext:*:10050:10050::/tmp/x:/bin/bash"
 	if _, err := m.Adopt(ctx, "ext", Limits{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetPassword(ctx, "ext", goodPW); !errors.Is(err, ErrInvalid) {
-		t.Errorf("zewnętrzne: %v", err)
+		t.Errorf("external account: %v", err)
 	}
 }

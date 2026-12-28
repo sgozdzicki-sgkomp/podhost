@@ -1,5 +1,5 @@
 [Unit]
-Description=Podhost agent (konta, kontenery, terminale)
+Description=Podhost agent (accounts, containers, terminals)
 Documentation=man:podman-systemd.unit(5)
 After=network.target nss-user-lookup.target systemd-logind.service
 Wants=nss-user-lookup.target
@@ -7,12 +7,12 @@ Wants=nss-user-lookup.target
 [Service]
 Type=simple
 User=root
-# Grupa podhost: gniazdo /run/podhost/agent.sock jest dostępne dla panelu.
+# Group podhost: the panel can access /run/podhost/agent.sock.
 Group=podhost
 RuntimeDirectory=podhost
 RuntimeDirectoryMode=0750
-# Rejestr kont i kontenerów: /var/lib/podhost-agent, tylko root.
-# Celowo poza /var/lib/podhost, do którego ma dostęp panel.
+# Account and container registry: /var/lib/podhost-agent, root-only.
+# Kept separate from /var/lib/podhost, which the panel can access.
 StateDirectory=podhost-agent
 StateDirectoryMode=0700
 EnvironmentFile=-/etc/podhost/agent.env
@@ -20,11 +20,11 @@ ExecStart=/usr/libexec/podhost/podhost-agent
 Restart=on-failure
 RestartSec=2
 
-# Agent uruchamia podmana i systemctl --user jako UID klientów. Dlatego tu NIE MA:
-#  - NoNewPrivileges=yes     (zablokowałoby newuidmap/newgidmap, a bez nich rootless Podman nie działa),
-#  - ProtectControlGroups=yes (cgroupy tylko do odczytu psują `podman exec` i limity),
+# The agent runs Podman and systemctl --user as customer UIDs. Therefore, this unit does NOT set:
+#  - NoNewPrivileges=yes      (would block newuidmap/newgidmap, required by rootless Podman),
+#  - ProtectControlGroups=yes (read-only cgroups break `podman exec` and resource limits),
 #  - ProtectKernelTunables=yes.
-# Granicą bezpieczeństwa są UID, user namespaces i cgroupy klientów, a nie piaskownica agenta.
+# The security boundary is customer UIDs, user namespaces, and cgroups, not agent sandboxing.
 PrivateTmp=yes
 RestrictRealtime=yes
 

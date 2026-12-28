@@ -41,14 +41,14 @@ func TestCreateProject(t *testing.T) {
 	if len(p.Containers) != 2 || p.Containers[0].State != "active" || p.Name != "site" {
 		t.Fatalf("%+v", p)
 	}
-	// pliki zapisane przez użytkownika: compose, sieć, unity, plik zmiennych
+	// Files written as the customer: Compose file, network, units, and environment file.
 	for _, f := range []string{"docker-compose.yaml", "podhost-site.network", "podhost-site-db.container", "podhost-site-web.container", "podhost-site-db.env"} {
 		if _, ok := fr.units[f]; !ok {
-			t.Errorf("brak pliku %s (jest: %v)", f, keys(fr.units))
+			t.Errorf("missing file %s (found: %v)", f, keys(fr.units))
 		}
 	}
 	if fr.units["docker-compose.yaml"] != simpleCompose {
-		t.Error("kopia pliku compose różni się od wklejonej")
+		t.Error("the Compose file copy differs from the submitted content")
 	}
 	if fr.units["podhost-site-db.env"] != "MARIADB_ROOT_PASSWORD=sekret!#$x\n" {
 		t.Errorf("env: %q", fr.units["podhost-site-db.env"])
@@ -60,17 +60,17 @@ func TestCreateProject(t *testing.T) {
 		"/podhost/site/site:/usr/share/nginx/html:ro",
 	} {
 		if !strings.Contains(web, want) {
-			t.Errorf("brak %q w unicie web:\n%s", want, web)
+			t.Errorf("missing %q in web unit:\n%s", want, web)
 		}
 	}
-	// jedno przeładowanie dla całego projektu, start wszystkich usług jednym poleceniem
+	// One reload for the whole project; start all services with one command.
 	if n := fr.anyCall("as:10000 systemctl --user daemon-reload"); n != 1 {
-		t.Errorf("daemon-reload wywołany %d razy", n)
+		t.Errorf("daemon-reload called %d times", n)
 	}
 	if !fr.has("as:10000 systemctl --user start --no-block podhost-site-db.service podhost-site-web.service") {
 		t.Errorf("%v", fr.calls)
 	}
-	// rejestry: kontenery widoczne w liście, z polami projektu
+	// Registry: containers are listed with their project fields.
 	list, _ := m.ListContainers(ctx, "alice")
 	if len(list) != 2 || list[0].Project != "site" || list[1].Service != "web" {
 		t.Errorf("%+v", list)
@@ -79,9 +79,9 @@ func TestCreateProject(t *testing.T) {
 	if len(projects) != 1 || len(projects[0].Containers) != 2 || projects[0].Compose != simpleCompose {
 		t.Errorf("%+v", projects)
 	}
-	// duplikat
+	// Duplicate.
 	if _, err := m.CreateProject(ctx, "alice", CreateProjectRequest{Name: "site", Compose: simpleCompose}); !errors.Is(err, ErrConflict) {
-		t.Errorf("duplikat: %v", err)
+		t.Errorf("duplicate: %v", err)
 	}
 }
 
@@ -106,7 +106,7 @@ func TestProjectNeverMountsHostPaths(t *testing.T) {
 			}
 			src := strings.SplitN(strings.TrimPrefix(ln, "Volume="), ":", 2)[0]
 			if strings.HasPrefix(src, "/") && !strings.HasPrefix(src, home+"/podhost/site") {
-				t.Errorf("%s: bind mount spoza katalogu projektu: %s", name, ln)
+				t.Errorf("%s: bind mount outside the project directory: %s", name, ln)
 			}
 		}
 	}
@@ -128,7 +128,7 @@ func TestCreateProjectRejectsBadCompose(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	if len(fr.calls) != 0 {
-		t.Errorf("odrzucony compose nie może uruchamiać żadnych poleceń: %v", fr.calls)
+		t.Errorf("rejected Compose input must not run any commands: %v", fr.calls)
 	}
 }
 
@@ -141,32 +141,32 @@ func TestCreateProjectRollbackOnQuadletRejection(t *testing.T) {
 	}
 	for f := range fr.units {
 		if strings.HasPrefix(f, "podhost-site") {
-			t.Errorf("po wycofaniu został plik %s", f)
+			t.Errorf("file remains after rollback: %s", f)
 		}
 	}
 	if list, _ := m.ListContainers(context.Background(), "alice"); len(list) != 0 {
-		t.Errorf("rejestr kontenerów: %+v", list)
+		t.Errorf("container registry: %+v", list)
 	}
 	if ps, _ := m.ListProjects(context.Background(), "alice"); len(ps) != 0 {
-		t.Errorf("rejestr projektów: %+v", ps)
+		t.Errorf("project registry: %+v", ps)
 	}
 	if fr.has("as:10000 systemctl --user start") {
-		t.Error("nie powinno startować")
+		t.Error("should not start")
 	}
 }
 
 func TestCreateProjectBindEscapeViaSymlink(t *testing.T) {
 	m, fr := setupProjects(t)
-	fr.escapeBind = true // symulacja: ./site jest dowiązaniem do katalogu poza projektem
+	fr.escapeBind = true // Simulate ./site being a symlink outside the project.
 	_, err := m.CreateProject(context.Background(), "alice", CreateProjectRequest{Name: "site", Compose: simpleCompose, Start: true})
-	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "poza katalog projektu") {
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "outside the project directory") {
 		t.Fatalf("%v", err)
 	}
 	if fr.has("as:10000 systemctl --user start") {
-		t.Error("nie wolno startować po wykryciu ucieczki")
+		t.Error("must not start after detecting a path escape")
 	}
 	if ps, _ := m.ListProjects(context.Background(), "alice"); len(ps) != 0 {
-		t.Error("projekt nie powinien zostać zapisany")
+		t.Error("project should not have been saved")
 	}
 }
 
@@ -178,9 +178,9 @@ func TestProjectLimitsAndCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := m.CreateProject(ctx, "alice", CreateProjectRequest{Name: "site", Compose: simpleCompose}); !errors.Is(err, ErrConflict) {
-		t.Errorf("kolizja nazwy z istniejącym kontenerem: %v", err)
+		t.Errorf("name collision with an existing container: %v", err)
 	}
-	m.cfg.MaxContainers = 2 // masz 1 kontener, projekt dodaje 2 => 3 > 2
+	m.cfg.MaxContainers = 2 // One existing container plus two in the project exceeds the limit.
 	if _, err := m.CreateProject(ctx, "alice", CreateProjectRequest{Name: "other", Compose: simpleCompose}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "limit") {
 		t.Errorf("limit: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestProjectAccountIsolation(t *testing.T) {
 	m.CreateProject(ctx, "alice", CreateProjectRequest{Name: "site", Compose: simpleCompose})
 	fr.calls = nil
 	if ps, _ := m.ListProjects(ctx, "bob"); len(ps) != 0 {
-		t.Errorf("bob widzi cudze projekty: %+v", ps)
+		t.Errorf("bob can see another account's projects: %+v", ps)
 	}
 	if _, err := m.GetProject(ctx, "bob", "site"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("get: %v", err)
@@ -210,7 +210,7 @@ func TestProjectAccountIsolation(t *testing.T) {
 		t.Errorf("delete: %v", err)
 	}
 	if fr.anyCall("as:") != 0 {
-		t.Errorf("żadne polecenie nie powinno zostać wykonane: %v", fr.calls)
+		t.Errorf("no commands should have been run: %v", fr.calls)
 	}
 }
 
@@ -226,7 +226,7 @@ func TestProjectActions(t *testing.T) {
 		t.Errorf("%v", fr.calls)
 	}
 	if fr.anyCall("daemon-reload") != 1 {
-		t.Errorf("jedno przeładowanie: %v", fr.calls)
+		t.Errorf("expected one reload: %v", fr.calls)
 	}
 	fr.calls = nil
 	m.ProjectAction(ctx, "alice", "site", "stop")
@@ -234,14 +234,14 @@ func TestProjectActions(t *testing.T) {
 		t.Errorf("stop: %v", fr.calls)
 	}
 	if err := m.ProjectAction(ctx, "alice", "site", "rm -rf"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("nieznana akcja: %v", err)
+		t.Errorf("unknown action: %v", err)
 	}
-	// pojedynczą usługę wolno zatrzymać/uruchomić, ale nie usunąć poza projektem
+	// A single service can be stopped or started, but not deleted outside the project.
 	if err := m.ContainerAction(ctx, "alice", "site-web", "restart"); err != nil {
-		t.Errorf("restart usługi: %v", err)
+		t.Errorf("restart service: %v", err)
 	}
 	if err := m.DeleteContainer(ctx, "alice", "site-web", false); !errors.Is(err, ErrConflict) {
-		t.Errorf("usunięcie usługi projektu: %v", err)
+		t.Errorf("delete project service: %v", err)
 	}
 }
 
@@ -251,7 +251,7 @@ func TestUpdateProject(t *testing.T) {
 	m.CreateProject(ctx, "alice", CreateProjectRequest{Name: "site", Compose: simpleCompose, Start: true})
 	fr.calls = nil
 
-	// usunięcie usługi db i zmiana obrazu web
+	// Remove the db service and change the web image.
 	updated := "services:\n  web:\n    image: nginx:1.27\n    volumes: ['./site:/usr/share/nginx/html']\n"
 	p, err := m.UpdateProject(ctx, "alice", "site", UpdateProjectRequest{Compose: updated, Restart: true})
 	if err != nil {
@@ -261,13 +261,13 @@ func TestUpdateProject(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 	if _, ok := fr.units["podhost-site-db.container"]; ok {
-		t.Error("definicja usuniętej usługi powinna zniknąć")
+		t.Error("definition for the removed service should be deleted")
 	}
 	if _, ok := fr.units["podhost-site-db.env"]; ok {
-		t.Error("plik zmiennych usuniętej usługi powinien zniknąć")
+		t.Error("environment file for the removed service should be deleted")
 	}
 	if !strings.Contains(fr.units["podhost-site-web.container"], "nginx:1.27") || fr.units["docker-compose.yaml"] != updated {
-		t.Error("nowa definicja nie zapisana")
+		t.Error("new definition was not saved")
 	}
 	if !fr.has("as:10000 systemctl --user stop podhost-site-db.service") || !fr.has("as:10000 systemctl --user restart --no-block podhost-site-web.service") {
 		t.Errorf("%v", fr.calls)
@@ -289,16 +289,16 @@ func TestUpdateProjectFailureRestoresPreviousDefinition(t *testing.T) {
 	}
 	fr.quadletRejects = false
 	if fr.units["podhost-site-web.container"] != before {
-		t.Errorf("poprzednia definicja nie została przywrócona:\n%s", fr.units["podhost-site-web.container"])
+		t.Errorf("previous definition was not restored:\n%s", fr.units["podhost-site-web.container"])
 	}
 	if _, ok := fr.units["podhost-site-extra.container"]; ok {
-		t.Error("nowa usługa powinna zostać usunięta")
+		t.Error("new service should have been removed")
 	}
 	if p, _ := m.GetProject(ctx, "alice", "site"); p.Compose != simpleCompose || len(p.Containers) != 2 {
-		t.Errorf("rejestr projektu zmieniony: %+v", p)
+		t.Errorf("project registry changed: %+v", p)
 	}
 	if fr.units["docker-compose.yaml"] != simpleCompose {
-		t.Error("kopia compose zmieniona mimo błędu")
+		t.Error("Compose file copy changed despite the error")
 	}
 }
 
@@ -312,20 +312,20 @@ func TestDeleteProject(t *testing.T) {
 	}
 	for f := range fr.units {
 		if strings.HasPrefix(f, "podhost-site") {
-			t.Errorf("został plik %s", f)
+			t.Errorf("file remains: %s", f)
 		}
 	}
 	if !fr.has("as:10000 systemctl --user stop podhost-site-db.service podhost-site-web.service") || !fr.has("as:10000 podman network rm --force podhost-site") {
 		t.Errorf("%v", fr.calls)
 	}
 	if fr.has("as:10000 podman volume rm") || fr.anyCall("rm -rf") != 0 {
-		t.Error("bez purge dane zostają")
+		t.Error("data should be kept without purge")
 	}
 	if ps, _ := m.ListProjects(ctx, "alice"); len(ps) != 0 {
-		t.Error("rejestr projektów")
+		t.Error("project registry")
 	}
 	if cs, _ := m.ListContainers(ctx, "alice"); len(cs) != 0 {
-		t.Error("rejestr kontenerów")
+		t.Error("container registry")
 	}
 
 	m.CreateProject(ctx, "alice", CreateProjectRequest{Name: "site", Compose: simpleCompose})
@@ -351,14 +351,17 @@ func TestDeleteAccountRemovesProjectRegistry(t *testing.T) {
 }
 
 func TestShellWorksForProjectService(t *testing.T) {
+	if _, err := lookupBinary("podman"); err != nil {
+		t.Skip("Podman is required")
+	}
 	m, _ := setupProjects(t)
 	ctx := context.Background()
 	m.CreateProject(ctx, "alice", CreateProjectRequest{Name: "site", Compose: simpleCompose, Start: true})
 	if _, err := m.GetContainer(ctx, "alice", "site-web"); err != nil {
 		t.Fatal(err)
 	}
-	// stan "active" => OpenShell przechodzi do uruchomienia (spawn w teście zwraca błąd)
-	if _, _, err := m.OpenShell(ctx, "alice", "site-web", 80, 24); err == nil || !strings.Contains(err.Error(), "uruchomienie terminala") {
+	// With state "active", OpenShell attempts to start (spawn returns an error in this test).
+	if _, _, err := m.OpenShell(ctx, "alice", "site-web", 80, 24); err == nil || !strings.Contains(err.Error(), "starting terminal") {
 		t.Errorf("%v", err)
 	}
 }
@@ -367,19 +370,19 @@ func TestPurgeRemovesVolumesDroppedFromComposeByUpdate(t *testing.T) {
 	m, fr := setupProjects(t)
 	ctx := context.Background()
 	m.CreateProject(ctx, "alice", CreateProjectRequest{Name: "site", Compose: simpleCompose})
-	// aktualizacja usuwa usługę db razem z deklaracją wolumenu dbdata
+	// Updating removes the db service along with its dbdata volume declaration.
 	if _, err := m.UpdateProject(ctx, "alice", "site", UpdateProjectRequest{Compose: "services:\n  web:\n    image: nginx\n"}); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := m.GetProject(ctx, "alice", "site")
 	if len(p.Volumes) != 1 || p.Volumes[0] != "podhost-site-dbdata" {
-		t.Fatalf("projekt powinien pamiętać wolumen usuniętej usługi: %v", p.Volumes)
+		t.Fatalf("project should retain the removed service's volume: %v", p.Volumes)
 	}
 	fr.calls = nil
 	if err := m.DeleteProject(ctx, "alice", "site", true); err != nil {
 		t.Fatal(err)
 	}
 	if !fr.has("as:10000 podman volume rm --force podhost-site-dbdata") {
-		t.Errorf("osierocony wolumen nie został usunięty: %v", fr.calls)
+		t.Errorf("orphaned volume was not removed: %v", fr.calls)
 	}
 }

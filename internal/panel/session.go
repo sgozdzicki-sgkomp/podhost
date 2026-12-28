@@ -9,7 +9,7 @@ import (
 
 type flash struct{ Kind, Text string } // Kind: "ok" | "err"
 
-// Session to sesja w pamięci procesu (restart panelu wylogowuje wszystkich).
+// Session is held in process memory; restarting the panel signs out all users.
 type Session struct {
 	User, Role, CSRF  string
 	created, lastSeen time.Time
@@ -46,7 +46,7 @@ func newSessions(idle, max time.Duration) *sessions {
 func randomToken(n int) string {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		panic(err) // brak entropii systemowej = nie ma jak bezpiecznie działać
+		panic(err) // Without system entropy, secure operation is impossible.
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
 }
@@ -61,7 +61,7 @@ func (s *sessions) create(user, role string) (string, *Session) {
 	return token, sess
 }
 
-// get zwraca ważną sesję (i odświeża czas ostatniej aktywności) albo nil.
+// get returns a valid session and updates its last-active time, or returns nil.
 func (s *sessions) get(token string) *Session {
 	if token == "" {
 		return nil
@@ -81,7 +81,7 @@ func (s *sessions) get(token string) *Session {
 	return sess
 }
 
-// valid sprawdza ważność sesji BEZ odświeżania aktywności (do pilnowania otwartych terminali).
+// valid checks whether a session is valid without updating activity (for open terminal checks).
 func (s *sessions) valid(token string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -93,7 +93,7 @@ func (s *sessions) valid(token string) bool {
 	return now.Sub(sess.lastSeen) <= s.idle && now.Sub(sess.created) <= s.max
 }
 
-// touch odświeża czas ostatniej aktywności (pisanie w terminalu to aktywność).
+// touch updates the last-active time (typing in a terminal counts as activity).
 func (s *sessions) touch(token string) {
 	s.mu.Lock()
 	if sess := s.m[token]; sess != nil {

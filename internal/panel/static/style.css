@@ -45,7 +45,7 @@ form.inline { display: flex; align-items: center; gap: .75rem; margin: 0; }
 .flash.err { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); font-weight: 500; }
 code { background: var(--bg); padding: .1rem .35rem; border-radius: 4px; font-size: .9em; }
 
-/* kontenery i terminal */
+/* Containers and terminal */
 textarea { display: block; width: 100%; margin-top: .25rem; padding: .5rem .6rem; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
 textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 1rem; }

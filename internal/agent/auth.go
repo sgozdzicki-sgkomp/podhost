@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	RoleAdmin    = "admin"    // członek grupy AdminGroup (domyślnie podhost-admin)
-	RoleCustomer = "customer" // konto zarządzane przez agenta (ma rekord w rejestrze)
+	RoleAdmin    = "admin"    // Member of AdminGroup (podhost-admin by default).
+	RoleCustomer = "customer" // Account managed by the agent (has a registry record).
 )
 
 var (
@@ -20,10 +20,10 @@ var (
 	ErrRateLimited = errors.New("too many failed attempts")
 )
 
-// loginNameRe: nazwy kont do logowania (szersze niż nazwy klientów – obejmuje konta adminów).
+// loginNameRe matches sign-in names; it is broader than customer names and includes admin accounts.
 var loginNameRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
-// Identity opisuje zalogowanego użytkownika.
+// Identity describes an authenticated user.
 type Identity struct {
 	Name string `json:"name"`
 	UID  int    `json:"uid"`
@@ -32,17 +32,17 @@ type Identity struct {
 
 func validatePassword(pw string) error {
 	if n := utf8.RuneCountInString(pw); n < 10 || n > 128 {
-		return invalidf("hasło musi mieć od 10 do 128 znaków")
+		return invalidf("password must be 10 to 128 characters long")
 	}
 	if strings.ContainsAny(pw, "\x00\r\n") {
-		return invalidf("hasło zawiera niedozwolone znaki")
+		return invalidf("password contains invalid characters")
 	}
 	return nil
 }
 
-// Authenticate weryfikuje hasło systemowe konta (przez unix_chkpwd, jako root)
-// i ustala rolę. Loguje się mogą tylko administratorzy (grupa AdminGroup)
-// oraz konta klientów zarządzane przez agenta – nikt inny, np. root czy konta usług.
+// Authenticate verifies the system account password (using unix_chkpwd as root)
+// and determines the user's role. Only administrators (members of AdminGroup)
+// and customer accounts managed by the agent may sign in.
 func (m *Manager) Authenticate(ctx context.Context, username, password string) (*Identity, error) {
 	if !loginNameRe.MatchString(username) || password == "" || len(password) > 1024 || strings.ContainsRune(password, 0) {
 		return nil, ErrAuth
@@ -95,14 +95,14 @@ func (m *Manager) roleOf(ctx context.Context, e *passwdEntry) (string, error) {
 		return RoleAdmin, nil
 	}
 	rec, err := m.store.get(e.Name)
-	// ErrInvalid: nazwa (np. root) nie może być kontem klienta, więc rekordu mieć nie może
+	// ErrInvalid: names such as root cannot be customer accounts and therefore cannot have a record.
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	// rekord po zmianie UID-a (np. konto skasowane i założone ponownie poza agentem) jest nieważny
+	// A record is invalid after a UID change (for example, if an account was recreated outside the agent).
 	if rec.UID != e.UID {
 		return "", nil
 	}
@@ -134,12 +134,12 @@ func (m *Manager) isAdmin(ctx context.Context, e *passwdEntry) (bool, error) {
 	return false, nil
 }
 
-// checkPassword używa unix_chkpwd (część PAM: libpam-modules-bin / pam). Wołany jako
-// root potrafi sprawdzić hasło dowolnego użytkownika z /etc/shadow, bez CGO.
-// Hasło idzie przez stdin zakończone NUL-em, nigdy w argumentach.
+// checkPassword uses unix_chkpwd (part of PAM: libpam-modules-bin / pam). When called as
+// root, it can verify any user's /etc/shadow password without CGO.
+// The password is sent on stdin with a NUL terminator, never as a command-line argument.
 //
-// Ograniczenie: konta z LDAP/sssd nie mają haseł w /etc/shadow – dla nich potrzebny
-// będzie backend PAM (patrz docs/agent-api.md).
+// Limitation: LDAP/sssd accounts do not have passwords in /etc/shadow; they require
+// a PAM authentication backend (see docs/agent-api.md).
 func (m *Manager) checkPassword(ctx context.Context, username, password string) (bool, error) {
 	_, err := m.cmdInput(ctx, password+"\x00", "unix_chkpwd", username, "nonull")
 	if err == nil {
@@ -147,9 +147,9 @@ func (m *Manager) checkPassword(ctx context.Context, username, password string) 
 	}
 	var ce *CmdError
 	if errors.As(err, &ce) && ce.ExitCode > 0 {
-		return false, nil // zły login/hasło, konto zablokowane, brak wpisu w shadow
+		return false, nil // Invalid credentials, locked account, or no shadow entry.
 	}
-	return false, err // np. brak unix_chkpwd – to błąd serwera, nie "złe hasło"
+	return false, err // For example, a missing unix_chkpwd is a server error, not an invalid password.
 }
 
 func (m *Manager) chpasswd(ctx context.Context, name, password string) error {
@@ -159,14 +159,14 @@ func (m *Manager) chpasswd(ctx context.Context, name, password string) error {
 	}
 	var ce *CmdError
 	if errors.As(err, &ce) && ce.ExitCode > 0 {
-		// stderr chpasswd (np. "BAD PASSWORD") tylko do logu; nie zawiera hasła
+		// chpasswd stderr (e.g. "BAD PASSWORD") goes to the log; it does not contain the password.
 		log.Printf("chpasswd %s: %s", name, ce.Stderr)
-		return invalidf("hasło odrzucone przez system (polityka haseł)")
+		return invalidf("password rejected by the system (password policy)")
 	}
 	return err
 }
 
-// SetPassword ustawia hasło konta lokalnego zarządzanego przez agenta.
+// SetPassword sets the password for a local account managed by the agent.
 func (m *Manager) SetPassword(ctx context.Context, name, password string) error {
 	if err := validateName(name); err != nil {
 		return err
@@ -181,7 +181,7 @@ func (m *Manager) SetPassword(ctx context.Context, name, password string) error 
 		return err
 	}
 	if acc.Source != SourceLocal {
-		return invalidf("hasło konta zewnętrznego (LDAP) jest zarządzane poza panelem")
+		return invalidf("the password for an external (LDAP) account is managed outside the panel")
 	}
 	return m.chpasswd(ctx, name, password)
 }

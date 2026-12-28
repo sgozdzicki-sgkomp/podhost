@@ -13,12 +13,13 @@ import (
 	"time"
 )
 
-// Server wystawia API agenta. Dostęp mają tylko wskazane UID-y (root i użytkownik
-// panelu), weryfikowane przez SO_PEERCRED – uprawnienia do pliku gniazda to druga warstwa.
+// Server exposes the agent API. Access is limited to the configured UIDs (root
+// and the panel user), verified with SO_PEERCRED; socket file permissions provide
+// a second layer of protection.
 type Server struct {
 	mgr     *Manager
 	allowed map[uint32]bool
-	// authFailDelay spowalnia nieudane logowania (utrudnia brute force i enumerację kont).
+	// authFailDelay slows failed sign-ins to make brute-force attacks and account enumeration harder.
 	authFailDelay time.Duration
 }
 
@@ -30,7 +31,7 @@ func NewServer(mgr *Manager, allowedUIDs ...uint32) *Server {
 	return s
 }
 
-// HTTPServer zwraca http.Server gotowy do Serve(unixListener).
+// HTTPServer returns an http.Server ready to serve a Unix listener.
 func (s *Server) HTTPServer() *http.Server {
 	return &http.Server{
 		Handler:           s.Handler(),
@@ -92,14 +93,14 @@ func (w *statusWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// Unwrap pozwala http.ResponseController (i bibliotece WebSocket) dotrzeć do Hijack/Flush.
+// Unwrap lets http.ResponseController (and the WebSocket library) access Hijack/Flush.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
-// audit loguje (do journald) każde żądanie modyfikujące wraz z danymi peera.
+// audit logs each mutating request and peer details to journald.
 func (s *Server) audit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
@@ -131,14 +132,14 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrConflict):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	default:
-		// Szczegóły (stderr poleceń) tylko do logu, nie do klienta.
-		log.Printf("błąd wewnętrzny: %v", err)
+		// Details (including command stderr) go to the log, not to the client.
+		log.Printf("internal error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 	}
 }
 
-// decode czyta JSON z limitem 64 KiB i odrzuca nieznane pola.
-// Gdy optional=true, pusty body oznacza wartość zerową.
+// decode reads JSON with a size limit and rejects unknown fields.
+// When optional is true, an empty body represents the zero value.
 func decode(w http.ResponseWriter, r *http.Request, v any, optional bool) error {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 	dec.DisallowUnknownFields()
@@ -146,12 +147,12 @@ func decode(w http.ResponseWriter, r *http.Request, v any, optional bool) error 
 		if optional && errors.Is(err, io.EOF) {
 			return nil
 		}
-		return invalidf("niepoprawny JSON: %v", err)
+		return invalidf("invalid JSON: %v", err)
 	}
 	return nil
 }
 
-// detached: operacje modyfikujące muszą się dokończyć, nawet gdy klient się rozłączy.
+// detached ensures mutating operations finish even if the client disconnects.
 func detached(r *http.Request) context.Context { return context.WithoutCancel(r.Context()) }
 
 func (s *Server) listAccounts(w http.ResponseWriter, _ *http.Request) {
@@ -231,7 +232,7 @@ type authRequest struct {
 	Password string `json:"password"`
 }
 
-// authenticate: weryfikacja hasła na żądanie panelu. Hasła nie są logowane.
+// authenticate verifies a password at the panel's request. Passwords are never logged.
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) {
 	var req authRequest
 	if err := decode(w, r, &req, false); err != nil {
@@ -241,8 +242,8 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) {
 	id, err := s.mgr.Authenticate(r.Context(), req.Username, req.Password)
 	if err != nil {
 		if errors.Is(err, ErrAuth) {
-			log.Printf("auth: nieudane logowanie user=%q", req.Username)
-			select { // stałe opóźnienie porażki
+			log.Printf("auth: failed sign-in user=%q", req.Username)
+			select { // Apply a fixed delay after failure.
 			case <-time.After(s.authFailDelay):
 			case <-r.Context().Done():
 			}
@@ -250,7 +251,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	log.Printf("auth: zalogowano user=%q role=%s", id.Name, id.Role)
+	log.Printf("auth: signed in user=%q role=%s", id.Name, id.Role)
 	writeJSON(w, http.StatusOK, id)
 }
 

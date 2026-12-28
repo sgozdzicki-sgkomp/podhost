@@ -22,7 +22,7 @@ func TestSplitCommand(t *testing.T) {
 		`a"b c"d 'e f'g`:                       {"ab cd", "e fg"},
 		"multi\nline  args":                    {"multi", "line", "args"},
 		``:                                     nil,
-		`"dwa słowa" żółć`:                     {"dwa słowa", "żółć"},
+		`"two words" café`:                     {"two words", "café"},
 	}
 	for in, want := range ok {
 		got, err := SplitCommand(in)
@@ -30,15 +30,15 @@ func TestSplitCommand(t *testing.T) {
 			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{`echo "niedomknięty`, `echo 'niedomknięty`, `echo \`} {
+	for _, bad := range []string{`echo "unclosed`, `echo 'unclosed`, `echo \`} {
 		if _, err := SplitCommand(bad); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%q: oczekiwano ErrInvalid, jest %v", bad, err)
+			t.Errorf("%q: expected ErrInvalid, got %v", bad, err)
 		}
 	}
 }
 
 func TestValidateCommand(t *testing.T) {
-	if err := validateCommand([]string{"sh", "-c", "echo ąę $X; ls 'a b'"}); err != nil {
+	if err := validateCommand([]string{"sh", "-c", "echo café $X; ls 'a b'"}); err != nil {
 		t.Fatal(err)
 	}
 	long := strings.Repeat("x", maxCommandArg+1)
@@ -47,12 +47,12 @@ func TestValidateCommand(t *testing.T) {
 		many[i] = "a"
 	}
 	for name, args := range map[string][]string{
-		"pusty": {""}, "średnik": {";"}, "długi": {long}, "wiele": many,
+		"empty": {""}, "semicolon": {";"}, "long": {long}, "many": many,
 		"newline": {"a\nb"}, "cr": {"a\rb"}, "tab": {"a\tb"}, "nul": {"a\x00b"}, "esc": {"\x1b[31m"}, "del": {"\x7f"},
 		"utf8": {"\xff\xfe"},
 	} {
 		if err := validateCommand(args); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: oczekiwano ErrInvalid, jest %v", name, err)
+			t.Errorf("%s: expected ErrInvalid, got %v", name, err)
 		}
 	}
 }
@@ -73,8 +73,8 @@ func TestQuoteExec(t *testing.T) {
 	}
 }
 
-// systemdSplit odtwarza parsowanie wiersza ExecStart= przez systemd (UNQUOTE|CUNESCAPE),
-// a następnie rozwinięcie $$ i %%. Służy do sprawdzenia, że kodowanie i dekodowanie są spójne.
+// systemdSplit reproduces systemd's parsing of an ExecStart= line (UNQUOTE|CUNESCAPE),
+// then expands $$ and %%. This checks that encoding and decoding are consistent.
 func systemdSplit(s string) ([]string, error) {
 	var out []string
 	i := 0
@@ -102,7 +102,7 @@ func systemdSplit(s string) ([]string, error) {
 				i++
 			case c == '\\':
 				if i+1 >= len(s) {
-					return nil, errors.New("backslash na końcu")
+					return nil, errors.New("trailing backslash")
 				}
 				e := s[i+1]
 				i += 2
@@ -116,7 +116,7 @@ func systemdSplit(s string) ([]string, error) {
 				case '\\', '"', '\'':
 					w.WriteByte(e)
 				default:
-					return nil, errors.New("nieznana sekwencja \\" + string(e))
+					return nil, errors.New("unknown escape sequence \\" + string(e))
 				}
 			default:
 				w.WriteByte(c)
@@ -124,7 +124,7 @@ func systemdSplit(s string) ([]string, error) {
 			}
 		}
 		if q != 0 {
-			return nil, errors.New("niedomknięty cudzysłów")
+			return nil, errors.New("unmatched quote")
 		}
 		out = append(out, strings.NewReplacer("$$", "$", "%%", "%").Replace(w.String()))
 	}
@@ -133,7 +133,7 @@ func systemdSplit(s string) ([]string, error) {
 
 var roundTripArgs = [][]string{
 	{"sleep", "infinity"}, {"echo", "a b"}, {`x"y`}, {`a\b`}, {`a\\b`}, {`\"`}, {"100%"}, {"$HOME"}, {"${X}"},
-	{"it's"}, {"a;b"}, {"# nie komentarz"}, {"é ü 日本"}, {"--flag=va lue"}, {"-n"}, {"@x"}, {" lead"}, {"trail "},
+	{"it's"}, {"a;b"}, {"# not a comment"}, {"é ü 日本"}, {"--flag=va lue"}, {"-n"}, {"@x"}, {" lead"}, {"trail "},
 	{"$$"}, {"%%"}, {"%h"}, {"*"}, {"~"}, {"x=y"},
 	{"sh", "-c", `while true; do echo "x $HOME 100%" >> /tmp/f; sleep 1; done`},
 	{"a", "b c", `d"e`, `f\g`},
@@ -167,12 +167,12 @@ func runQuadlet(t *testing.T, bin, dir string) (string, string) {
 	return stdout.String(), stderr.String()
 }
 
-// Prawdziwy generator Quadlet (jeśli jest zainstalowany): kodowanie komendy -> Quadlet -> parser
-// ExecStart nie może zmienić argumentów, a wygenerowane pliki muszą być przez Quadlet przyjęte.
+// If the real Quadlet generator is installed, verify that encoding a command through
+// Quadlet and the ExecStart parser preserves arguments and produces accepted files.
 func TestQuadletRoundTrip(t *testing.T) {
 	bin := findQuadlet()
 	if bin == "" {
-		t.Skip("brak generatora Quadlet (podman)")
+		t.Skip("Quadlet generator (Podman) is not installed")
 	}
 	re := regexp.MustCompile(`(?m)^ExecStart=.*? docker\.io/library/debian:trixie ?(.*)$`)
 	for i, args := range roundTripArgs {
@@ -183,7 +183,7 @@ func TestQuadletRoundTrip(t *testing.T) {
 		out, errOut := runQuadlet(t, bin, dir)
 		m := re.FindStringSubmatch(out)
 		if m == nil {
-			t.Errorf("#%d %q: Quadlet odrzucił plik: %s", i, args, errOut)
+			t.Errorf("#%d %q: Quadlet rejected the file: %s", i, args, errOut)
 			continue
 		}
 		got, err := systemdSplit(m[1])

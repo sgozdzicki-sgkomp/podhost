@@ -17,13 +17,13 @@ import (
 type ptySession struct {
 	master *os.File
 	cmd    *exec.Cmd
-	done   chan struct{} // zamykany po zakończeniu procesu
+	done   chan struct{} // Closed when the process exits.
 }
 
 type winsize struct{ Row, Col, X, Y uint16 }
 
-// ioctl woła ioctl przez SyscallConn, żeby nie przełączać deskryptora w tryb blokujący
-// (os.File.Fd() by to robiło i zepsuło odczyt z możliwością przerwania).
+// ioctl calls ioctl through SyscallConn to avoid switching the descriptor to blocking mode
+// (os.File.Fd() would do that and break interruptible reads).
 func ioctl(f *os.File, req uintptr, arg unsafe.Pointer) error {
 	rc, err := f.SyscallConn()
 	if err != nil {
@@ -41,8 +41,8 @@ func ioctl(f *os.File, req uintptr, arg unsafe.Pointer) error {
 	return nil
 }
 
-// startPTY uruchamia argv na nowym PTY. Gdy c != nil, proces działa jako ten użytkownik
-// (w jego katalogu domowym) i jest liderem własnej sesji z terminalem sterującym.
+// startPTY starts argv on a new PTY. When c != nil, the process runs as that user
+// (in their home directory) and leads its own session with a controlling terminal.
 func startPTY(c *Cred, argv, env []string, cols, rows uint16) (*ptySession, error) {
 	if len(argv) == 0 {
 		return nil, errors.New("pusty argv")
@@ -75,7 +75,7 @@ func startPTY(c *Cred, argv, env []string, cols, rows uint16) (*ptySession, erro
 		cmd.Dir = c.Home
 		if a := c.sysProcAttr(); a != nil {
 			attr.Credential = a.Credential
-			// urządzenie slave ma należeć do użytkownika (jak po grantpt), inaczej np. `tty`/`stty` zawodzą
+			// The slave device must belong to the user (as with grantpt), or commands such as `tty`/`stty` fail.
 			_ = os.Chown(slaveName, int(c.UID), int(c.GID))
 		}
 	}
@@ -94,7 +94,7 @@ func startPTY(c *Cred, argv, env []string, cols, rows uint16) (*ptySession, erro
 	return p, nil
 }
 
-// Read czyta wyjście procesu; po zamknięciu slave Linux zwraca EIO, co traktujemy jak EOF.
+// Read reads process output; after the slave closes, Linux returns EIO, which we treat as EOF.
 func (p *ptySession) Read(b []byte) (int, error) {
 	n, err := p.master.Read(b)
 	if errors.Is(err, syscall.EIO) {
@@ -127,9 +127,9 @@ func (p *ptySession) signalGroup(sig syscall.Signal) {
 	}
 }
 
-// Close kończy sesję łagodnie: Ctrl-C + Ctrl-D (powłoka wychodzi sama), potem SIGHUP,
-// na końcu SIGKILL. Zamyka PTY. Proces `podman exec` może zostawić proces w kontenerze,
-// jeśli ten ignoruje HUP – znika on najpóźniej po restarcie kontenera.
+// Close shuts down the session gracefully: send Ctrl-C and Ctrl-D so the shell can exit,
+// then send SIGHUP and finally SIGKILL. It also closes the PTY. `podman exec` may leave
+// a process inside the container if it ignores HUP; it will be gone after a container restart.
 func (p *ptySession) Close() {
 	if !p.exited() {
 		_, _ = p.master.Write([]byte{3, 4})
