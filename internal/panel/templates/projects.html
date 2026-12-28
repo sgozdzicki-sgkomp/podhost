@@ -1,0 +1,50 @@
+{{define "content"}}
+<h1>Projekty (docker-compose)</h1>
+<p class="muted">Wklej plik <code>docker-compose.yaml</code>. Zostanie zapisany na Twoim koncie (<code>~/podhost/&lt;projekt&gt;/docker-compose.yaml</code>),
+a każda usługa uruchomi się jako kontener w wspólnej sieci projektu (usługi widzą się po nazwach, np. <code>db</code>).</p>
+
+<section class="card">
+  <table>
+    <thead><tr><th>Projekt</th><th>Usługi</th><th>Stan</th></tr></thead>
+    <tbody>
+    {{range .Projects}}
+      <tr>
+        <td><a href="/projects/{{.Name}}">{{.Name}}</a></td>
+        <td>{{len .Services}}</td>
+        <td>{{range .Containers}}<span class="badge {{stateClass .State}}" title="{{.Name}}">{{.Service}}: {{stateLabel .State}}</span> {{end}}</td>
+      </tr>
+    {{else}}
+      <tr><td colspan="3" class="muted">Brak projektów. Utwórz pierwszy poniżej.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Nowy projekt</h2>
+  <form method="post" action="/projects" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Nazwa projektu (2-12 znaków: a-z, 0-9, -)
+      <input name="name" pattern="[a-z][a-z0-9\-]{1,11}" placeholder="np. blog" value="{{.Form.name}}" required>
+    </label>
+    <label>docker-compose.yaml
+      <textarea class="code" name="compose" rows="16" spellcheck="false" required placeholder="services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: zmien-mnie
+    volumes:
+      - db_data:/var/lib/mysql
+  debian:
+    image: debian:trixie
+    command: sleep infinity
+volumes:
+  db_data:">{{.Form.compose}}</textarea>
+    </label>
+    <label class="check"><input type="checkbox" name="start" {{if .Form.start}}checked{{end}}> Uruchom po utworzeniu</label>
+    <button type="submit">Utwórz projekt</button>
+  </form>
+  {{template "composeHelp"}}
+</section>
+{{end}}
+

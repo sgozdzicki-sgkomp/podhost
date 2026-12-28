@@ -1,0 +1,53 @@
+{{define "content"}}
+{{with .Project}}
+<p><a href="/projects">← wszystkie projekty</a></p>
+<h1>{{.Name}}</h1>
+
+<section class="card">
+  <table>
+    <thead><tr><th>Usługa</th><th>Kontener</th><th>Obraz</th><th>Stan</th></tr></thead>
+    <tbody>
+    {{range .Containers}}
+      <tr>
+        <td><code>{{.Service}}</code></td>
+        <td><a href="/containers/{{.Name}}">{{.Name}}</a></td>
+        <td><code>{{.Image}}</code></td>
+        <td><span class="badge {{stateClass .State}}">{{stateLabel .State}}</span>{{if .Detail}} <small class="muted">{{.Detail}}</small>{{end}}
+          {{if eq .State "active"}} · <a href="/containers/{{.Name}}/shell">terminal</a>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <div class="actions">
+    <form class="inline" method="post" action="/projects/{{.Name}}/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Uruchom wszystko</button></form>
+    <form class="inline" method="post" action="/projects/{{.Name}}/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Restartuj</button></form>
+    <form class="inline" method="post" action="/projects/{{.Name}}/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Zatrzymaj</button></form>
+  </div>
+  {{if .Warnings}}<h3>Ostrzeżenia</h3><ul>{{range .Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</section>
+
+<section class="card">
+  <h2>Plik compose</h2>
+  <form method="post" action="/projects/{{.Name}}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <textarea class="code" name="compose" rows="18" spellcheck="false" required>{{$.Form.compose}}</textarea>
+    <label class="check"><input type="checkbox" name="restart" checked> Zrestartuj usługi po zapisaniu, aby zastosować zmiany</label>
+    <button type="submit">Zapisz</button>
+  </form>
+  <p class="muted">Usługi usunięte z pliku są zatrzymywane i usuwane; wolumeny z danymi zostają. Błędny plik nie zmienia działającego projektu.
+  Kopia pliku leży na koncie: <code>~/podhost/{{.Name}}/docker-compose.yaml</code>, katalogi <code>./…</code> z <code>volumes</code> powstają obok niej.</p>
+  {{template "composeHelp"}}
+</section>
+
+<section class="card danger">
+  <h2>Usuń projekt</h2>
+  <form method="post" action="/projects/{{.Name}}/delete" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <p>Zatrzymuje i usuwa wszystkie usługi oraz sieć projektu.</p>
+    <label class="check"><input type="checkbox" name="purge_data"> Usuń też wolumeny i katalog projektu z danymi (<b>bezpowrotnie</b>)</label>
+    <label>Aby potwierdzić, wpisz <code>{{.Name}}</code> <input name="confirm_name" required placeholder="{{.Name}}"></label>
+    <button type="submit" class="btn-danger">Usuń projekt</button>
+  </form>
+</section>
+{{end}}
+{{end}}

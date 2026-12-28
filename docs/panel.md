@@ -19,7 +19,7 @@ logowaniu (wyloguj się i zaloguj ponownie po zmianie grup).
 | Rola | Kto | Co widzi |
 |---|---|---|
 | administrator | członek `podhost-admin` | `/accounts`: lista, tworzenie, przejmowanie, limity, hasła, usuwanie |
-| klient | konto zarządzane przez agenta (z hasłem) | `/containers`: tworzenie i obsługa kontenerów, logi, terminal w przeglądarce (`docs/containers.md`); `/me`: własne dane, limity, zmiana hasła |
+| klient | konto zarządzane przez agenta (z hasłem) | `/containers` i `/projects`: kontenery (z komendą i trybem interaktywnym), projekty z wklejonego docker-compose, logi, terminal w przeglądarce (`docs/containers.md`); `/me`: własne dane, limity, zmiana hasła |
 
 Klient nigdy nie podaje nazwy konta w żądaniu – panel bierze ją z sesji.
 

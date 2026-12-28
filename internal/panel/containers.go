@@ -14,7 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
+	"github.com/example/podhost/internal/agent"
 )
 
 // Wszystkie operacje na kontenerach dotyczą wyłącznie konta z sesji (sess.User).
@@ -24,6 +24,18 @@ import (
 // tego samego originu. 'unsafe-inline' dotyczy tylko stylów: xterm wstawia elementy <style>.
 const terminalCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+// commandText zamienia listę argumentów na napis do wyświetlenia (z cudzysłowami tam, gdzie trzeba).
+func commandText(args []string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		if a == "" || strings.ContainsAny(a, " \t'\"\\$`;&|<>()*?#~") {
+			a = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+		}
+		q[i] = a
+	}
+	return strings.Join(q, " ")
+}
 
 func stateLabel(s string) string {
 	switch s {
@@ -74,7 +86,7 @@ func parseEnv(text string) (map[string]string, error) {
 
 func (s *Server) containersPage(w http.ResponseWriter, r *http.Request, sess *Session) {
 	list, err := s.agent.ListContainers(r.Context(), sess.User)
-	d := pageData{Title: "Kontenery", Containers: list}
+	d := pageData{Title: "Kontenery", Containers: list, Form: map[string]string{"start": "on"}}
 	if err != nil {
 		d.Flash = &flash{Kind: "err", Text: userMessage(err)}
 	}
@@ -92,6 +104,13 @@ func (s *Server) containerCreate(w http.ResponseWriter, r *http.Request, sess *S
 		"image":     strings.TrimSpace(r.PostFormValue("image")),
 		"env":       r.PostFormValue("env"),
 		"data_path": strings.TrimSpace(r.PostFormValue("data_path")),
+		"command":   r.PostFormValue("command"),
+	}
+	if r.PostFormValue("interactive") == "on" {
+		form["interactive"] = "on"
+	}
+	if r.PostFormValue("start") == "on" {
+		form["start"] = "on"
 	}
 	// przy błędzie pokazujemy formularz z wpisanymi wartościami zamiast przekierowania
 	fail := func(status int, msg string) {
@@ -105,9 +124,15 @@ func (s *Server) containerCreate(w http.ResponseWriter, r *http.Request, sess *S
 		fail(http.StatusBadRequest, err.Error())
 		return
 	}
+	command, err := agent.SplitCommand(form["command"])
+	if err != nil {
+		fail(http.StatusBadRequest, userMessage(&APIError{Status: http.StatusBadRequest, Message: err.Error()}))
+		return
+	}
 	info, err := s.agent.CreateContainer(r.Context(), sess.User, agent.CreateContainerRequest{
 		Name: form["name"], Image: form["image"], Env: env, DataPath: form["data_path"],
-		Start: r.PostFormValue("start") == "on",
+		Command: command, Interactive: form["interactive"] == "on",
+		Start: form["start"] == "on",
 	})
 	if err != nil {
 		status := http.StatusBadGateway
@@ -119,7 +144,7 @@ func (s *Server) containerCreate(w http.ResponseWriter, r *http.Request, sess *S
 		return
 	}
 	msg := "Utworzono kontener " + info.Name + "."
-	if r.PostFormValue("start") == "on" {
+	if form["start"] == "on" {
 		msg += " Uruchamianie może potrwać (pobieranie obrazu)."
 	}
 	sess.setFlash("ok", msg)

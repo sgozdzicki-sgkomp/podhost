@@ -34,7 +34,8 @@ Maintainer, homepage and license in `packaging/nfpm.yaml` and `packaging/copyrig
 
 ## Panel and agent
 
-Containers and terminal: `docs/containers.md`.
+Containers, system images (command, interactive mode), docker-compose projects, the in-browser terminal
+and the mount security model: `docs/containers.md`. Bundled third-party components: `THIRD_PARTY.md`.
 
 Panel: `docs/panel.md` (login, roles, HTTPS).
 

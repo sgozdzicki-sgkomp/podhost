@@ -13,7 +13,7 @@
   <a class="brand" href="/">Podhost</a>
   {{if .User}}
   <nav>
-    {{if eq .Role "admin"}}<a href="/accounts">Konta</a>{{else}}<a href="/containers">Kontenery</a><a href="/me">Moje konto</a>{{end}}
+    {{if eq .Role "admin"}}<a href="/accounts">Konta</a>{{else}}<a href="/containers">Kontenery</a><a href="/projects">Projekty</a><a href="/me">Moje konto</a>{{end}}
   </nav>
   <form class="inline" method="post" action="/logout">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

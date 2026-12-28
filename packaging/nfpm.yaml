@@ -70,6 +70,19 @@ contents:
   - src: packaging/copyright
     dst: /usr/share/doc/podhost/copyright
     file_info: { mode: 0644 }
+  # licencje dołączonych komponentów (kod jest wkompilowany w binaria)
+  - src: internal/yamlv3/LICENSE
+    dst: /usr/share/doc/podhost/licenses/yaml.v3/LICENSE
+    file_info: { mode: 0644 }
+  - src: internal/yamlv3/NOTICE
+    dst: /usr/share/doc/podhost/licenses/yaml.v3/NOTICE
+    file_info: { mode: 0644 }
+  - src: internal/panel/static/vendor/LICENSE-xterm.txt
+    dst: /usr/share/doc/podhost/licenses/xterm.js/LICENSE
+    file_info: { mode: 0644 }
+  - src: packaging/licenses/coder-websocket-LICENSE.txt
+    dst: /usr/share/doc/podhost/licenses/coder-websocket/LICENSE
+    file_info: { mode: 0644 }
 
 scripts:
   preinstall: packaging/scripts/preinstall.sh

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sgozdzicki-sgkomp/podhost/internal/ratelimit"
+	"github.com/example/podhost/internal/ratelimit"
 )
 
 var nameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,30}$`)
@@ -63,6 +63,7 @@ type Manager struct {
 	authLimit *ratelimit.Limiter // porażki logowania per nazwa użytkownika
 
 	containers containerStore
+	projects   projectStore
 	cLocks     sync.Map // konto -> *sync.Mutex (operacje na kontenerach)
 	shellMu    sync.Mutex
 	shells     map[string]int // konto -> liczba otwartych terminali
@@ -79,7 +80,7 @@ func NewManager(cfg Config, r Runner) *Manager {
 	return &Manager{
 		cfg: cfg, run: r, store: store{dir: cfg.StateDir},
 		authLimit:  ratelimit.New(5, 10*time.Minute),
-		containers: containerStore{dir: cfg.StateDir}, shells: map[string]int{},
+		containers: containerStore{dir: cfg.StateDir}, projects: projectStore{dir: cfg.StateDir}, shells: map[string]int{},
 		spawn: startPTY, shellArgv: podmanShellArgv,
 		chown: os.Chown, now: time.Now,
 	}
@@ -374,6 +375,9 @@ func (m *Manager) Delete(ctx context.Context, name string, purge bool) error {
 	defer unlock()
 	if err := m.containers.save(name, nil); err != nil {
 		log.Printf("delete %s: usuwanie rejestru kontenerów: %v", name, err)
+	}
+	if err := m.projects.save(name, nil); err != nil {
+		log.Printf("delete %s: usuwanie rejestru projektów: %v", name, err)
 	}
 	return nil
 }

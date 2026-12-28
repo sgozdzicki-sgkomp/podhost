@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"embed"
@@ -16,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
-	"github.com/sgozdzicki-sgkomp/podhost/internal/ratelimit"
+	"github.com/example/podhost/internal/agent"
+	"github.com/example/podhost/internal/ratelimit"
 )
 
 //go:embed templates/*.html static/*
@@ -62,10 +63,11 @@ func NewServer(cfg Config, a Agent) (*Server, error) {
 		"limits":     limitsText,
 		"stateLabel": stateLabel,
 		"stateClass": stateClass,
+		"cmdText":    commandText,
 		"date":       func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") },
 	}
-	for _, p := range []string{"login", "accounts", "account", "me", "error", "containers", "container", "shell"} {
-		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/base.html", "templates/"+p+".html")
+	for _, p := range []string{"login", "accounts", "account", "me", "error", "containers", "container", "shell", "projects", "project"} {
+		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/base.html", "templates/compose_help.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -122,6 +124,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /containers/{name}/delete", s.authed(agent.RoleCustomer, s.containerDelete))
 	mux.HandleFunc("GET /containers/{name}/shell", s.authed(agent.RoleCustomer, s.shellPage))
 	mux.HandleFunc("GET /containers/{name}/shell/ws", s.authed(agent.RoleCustomer, s.shellWS))
+
+	mux.HandleFunc("GET /projects", s.authed(agent.RoleCustomer, s.projectsPage))
+	mux.HandleFunc("POST /projects", s.authed(agent.RoleCustomer, s.projectCreate))
+	mux.HandleFunc("GET /projects/{name}", s.authed(agent.RoleCustomer, s.projectPage))
+	mux.HandleFunc("POST /projects/{name}", s.authed(agent.RoleCustomer, s.projectUpdate))
+	mux.HandleFunc("POST /projects/{name}/start", s.authed(agent.RoleCustomer, s.projectAction("start", "Uruchamianie projektu…")))
+	mux.HandleFunc("POST /projects/{name}/stop", s.authed(agent.RoleCustomer, s.projectAction("stop", "Zatrzymano projekt.")))
+	mux.HandleFunc("POST /projects/{name}/restart", s.authed(agent.RoleCustomer, s.projectAction("restart", "Restartowanie projektu…")))
+	mux.HandleFunc("POST /projects/{name}/delete", s.authed(agent.RoleCustomer, s.projectDelete))
 
 	mux.HandleFunc("GET /me", s.authed(agent.RoleCustomer, s.mePage))
 	mux.HandleFunc("POST /me/password", s.authed(agent.RoleCustomer, s.mePassword))
@@ -237,6 +248,8 @@ type pageData struct {
 	Account  *agent.Account
 	Username string // wartość pola po nieudanym logowaniu
 
+	Projects   []agent.ProjectInfo
+	Project    *agent.ProjectInfo
 	Containers []agent.ContainerInfo
 	Container  *agent.ContainerInfo
 	Logs       *agent.ContainerLogs
@@ -253,11 +266,16 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, sess *Se
 			d.Flash = sess.takeFlash()
 		}
 	}
+	// renderowanie do bufora: błąd szablonu daje 500, a nie urwaną stronę ze statusem 200
+	var buf bytes.Buffer
+	if err := s.pages[page].ExecuteTemplate(&buf, "base", d); err != nil {
+		log.Printf("render %s: %v", page, err)
+		http.Error(w, "Błąd renderowania strony.", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := s.pages[page].ExecuteTemplate(w, "base", d); err != nil {
-		log.Printf("render %s: %v", page, err)
-	}
+	_, _ = w.Write(buf.Bytes())
 }
 
 func (s *Server) renderError(w http.ResponseWriter, sess *Session, status int, msg string) {

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -31,7 +32,9 @@ func TestNormalizeImage(t *testing.T) {
 }
 
 func TestValidateContainer(t *testing.T) {
-	good := CreateContainerRequest{Name: "web", Image: "nginx", Env: map[string]string{"A": "b", "URL_X": "http://h:80/p?"[:13]}, DataPath: "/var/lib/data"}
+	good := CreateContainerRequest{Name: "web", Image: "nginx", DataPath: "/var/lib/data",
+		Env:     map[string]string{"A": "b", "PASS": `p@ss w"ord$HOME %h #!\`, "EMPTY": ""},
+		Command: []string{"sh", "-c", `while true; do echo "hi $USER"; sleep 1; done`}, Interactive: true}
 	if _, err := validateContainer(good); err != nil {
 		t.Fatal(err)
 	}
@@ -41,11 +44,13 @@ func TestValidateContainer(t *testing.T) {
 		{Name: "web", Image: "nginx", Env: map[string]string{"1A": "x"}},
 		{Name: "web", Image: "nginx", Env: map[string]string{"A B": "x"}},
 		{Name: "web", Image: "nginx", Env: map[string]string{"A": "x\nExec=/bin/evil"}},
-		{Name: "web", Image: "nginx", Env: map[string]string{"A": `x"y`}},
-		{Name: "web", Image: "nginx", Env: map[string]string{"A": "a b"}},
-		{Name: "web", Image: "nginx", Env: map[string]string{"A": "%h"}},
-		{Name: "web", Image: "nginx", Env: map[string]string{"A": "$HOME"}},
-		{Name: "web", Image: "nginx", Env: map[string]string{"A": strings.Repeat("x", 300)}},
+		{Name: "web", Image: "nginx", Env: map[string]string{"A": "x\ry"}},
+		{Name: "web", Image: "nginx", Env: map[string]string{"A": "x\x00y"}},
+		{Name: "web", Image: "nginx", Env: map[string]string{"A": strings.Repeat("x", 5000)}},
+		{Name: "web", Image: "nginx", Command: []string{""}},
+		{Name: "web", Image: "nginx", Command: []string{"sh", ";"}},
+		{Name: "web", Image: "nginx", Command: []string{"a\nb"}},
+		{Name: "web", Image: "nginx", Command: []string{"a\x00b"}},
 		{Name: "web", Image: "nginx", DataPath: "relative"},
 		{Name: "web", Image: "nginx", DataPath: "/a/../b"},
 		{Name: "web", Image: "nginx", DataPath: "/"},
@@ -59,8 +64,8 @@ func TestValidateContainer(t *testing.T) {
 		}
 	}
 	many := map[string]string{}
-	for i := 0; i < 21; i++ {
-		many["K"+string(rune('A'+i))] = "x"
+	for i := 0; i < 51; i++ {
+		many["K"+strconv.Itoa(i)] = "x"
 	}
 	if _, err := validateContainer(CreateContainerRequest{Name: "web", Image: "nginx", Env: many}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("za dużo zmiennych: %v", err)
@@ -69,7 +74,8 @@ func TestValidateContainer(t *testing.T) {
 
 func TestRenderQuadlet(t *testing.T) {
 	c := Container{Name: "web", Image: "docker.io/library/nginx:alpine",
-		Env: map[string]string{"B": "2", "A": "1"}, DataPath: "/usr/share/nginx/html"}
+		Env: map[string]string{"B": "2", "A": "1"}, DataPath: "/usr/share/nginx/html",
+		Command: []string{"sh", "-c", `echo "a b" $HOME`}, Interactive: true}
 	want := `# Managed by podhost - manual edits are overwritten.
 [Unit]
 Description=podhost container web
@@ -78,9 +84,10 @@ Description=podhost container web
 Image=docker.io/library/nginx:alpine
 ContainerName=podhost-web
 Label=io.podhost.managed=true
-Environment=A=1
-Environment=B=2
+EnvironmentFile=/home/alice/.config/podhost/env/podhost-web.env
 Volume=podhost-web-data:/usr/share/nginx/html
+PodmanArgs=--interactive --tty
+Exec="sh" "-c" "echo \"a b\" $$HOME"
 
 [Service]
 Restart=on-failure
@@ -89,11 +96,17 @@ TimeoutStartSec=900
 [Install]
 WantedBy=default.target
 `
-	if got := renderQuadlet(c); got != want {
+	if got := renderQuadlet(c, "/home/alice"); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
-	if strings.Contains(renderQuadlet(Container{Name: "x1", Image: "a/b"}), "Volume=") {
-		t.Error("bez DataPath nie powinno być Volume=")
+	plain := renderQuadlet(Container{Name: "x1", Image: "a/b"}, "/home/alice")
+	for _, absent := range []string{"Volume=", "EnvironmentFile=", "Exec=", "PodmanArgs=", "Network="} {
+		if strings.Contains(plain, absent) {
+			t.Errorf("prosty kontener nie powinien mieć %s:\n%s", absent, plain)
+		}
+	}
+	if got := renderEnvFile(c.Env); got != "A=1\nB=2\n" {
+		t.Errorf("env file: %q", got)
 	}
 }
 
@@ -121,8 +134,14 @@ func TestCreateContainer(t *testing.T) {
 	}
 	// plik zapisany JAKO UŻYTKOWNIK (uid 10000), nie jako root
 	content, ok := fr.units["podhost-web.container"]
-	if !ok || !strings.Contains(content, "Image=docker.io/library/nginx:alpine") || !strings.Contains(content, "Environment=MODE=prod") {
+	if !ok || !strings.Contains(content, "Image=docker.io/library/nginx:alpine") || !strings.Contains(content, "EnvironmentFile=") {
 		t.Fatalf("unit: %q", content)
+	}
+	if strings.Contains(content, "MODE=prod") {
+		t.Error("wartości zmiennych nie mogą trafiać do pliku unitu (czytelnego, bez trybu 0600)")
+	}
+	if fr.units["podhost-web.env"] != "MODE=prod\n" {
+		t.Errorf("plik zmiennych: %q", fr.units["podhost-web.env"])
 	}
 	for _, c := range fr.calls {
 		if strings.HasPrefix(c, "systemctl --user") || strings.HasPrefix(c, "sh -c") || strings.HasPrefix(c, "podman") {
@@ -133,7 +152,7 @@ func TestCreateContainer(t *testing.T) {
 		"systemctl start user@10000.service",
 		"as:10000 sh -c",
 		"as:10000 systemctl --user daemon-reload",
-		"as:10000 systemctl --user show --property=LoadState podhost-web.service",
+		"as:10000 systemctl --user show --property=Id,LoadState podhost-web.service",
 		"as:10000 systemctl --user start --no-block podhost-web.service",
 	} {
 		if !fr.has(want) {

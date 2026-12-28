@@ -5,16 +5,17 @@ Zawartość kontenera znika po jego zatrzymaniu; trwałe dane trzymaj w katalogu
 
 <section class="card">
   <table>
-    <thead><tr><th>Nazwa</th><th>Obraz</th><th>Stan</th></tr></thead>
+    <thead><tr><th>Nazwa</th><th>Obraz</th><th>Projekt</th><th>Stan</th></tr></thead>
     <tbody>
     {{range .Containers}}
       <tr>
         <td><a href="/containers/{{.Name}}">{{.Name}}</a></td>
         <td><code>{{.Image}}</code></td>
+        <td>{{if .Project}}<a href="/projects/{{.Project}}">{{.Project}}</a>{{end}}</td>
         <td><span class="badge {{stateClass .State}}">{{stateLabel .State}}</span>{{if .Detail}} <small class="muted">{{.Detail}}</small>{{end}}</td>
       </tr>
     {{else}}
-      <tr><td colspan="3" class="muted">Brak kontenerów. Utwórz pierwszy poniżej.</td></tr>
+      <tr><td colspan="4" class="muted">Brak kontenerów. Utwórz pierwszy poniżej.</td></tr>
     {{end}}
     </tbody>
   </table>
@@ -34,10 +35,18 @@ Zawartość kontenera znika po jego zatrzymaniu; trwałe dane trzymaj w katalogu
     <label>Ścieżka trwałych danych w kontenerze (opcjonalnie)
       <input name="data_path" placeholder="np. /usr/share/nginx/html" value="{{.Form.data_path}}">
     </label>
-    <label class="check"><input type="checkbox" name="start" checked> Uruchom po utworzeniu</label>
+    <label>Komenda (opcjonalnie; zastępuje domyślne polecenie obrazu)
+      <input name="command" placeholder="np. sleep infinity" value="{{.Form.command}}" spellcheck="false" autocapitalize="none">
+    </label>
+    <label class="check"><input type="checkbox" name="interactive" {{if .Form.interactive}}checked{{end}}> Tryb interaktywny (<code>--tty --interactive</code>)</label>
+    <label class="check"><input type="checkbox" name="start" {{if .Form.start}}checked{{end}}> Uruchom po utworzeniu</label>
     <button type="submit">Utwórz kontener</button>
   </form>
+  <p class="muted"><b>Obrazy systemowe</b> (debian, ubuntu, alpine) kończą pracę od razu, bo ich domyślnym poleceniem jest powłoka.
+  Aby kontener działał, podaj komendę (np. <code>sleep infinity</code>) albo zaznacz tryb interaktywny; potem wejdziesz do niego terminalem.
+  Komenda: argumenty rozdzielone spacjami, z cudzysłowami jak w powłoce, np. <code>sh -c 'while true; do date; sleep 5; done'</code>.
+  Jeśli obraz ma własny ENTRYPOINT, komenda jest do niego przekazywana jako argumenty.</p>
   <p class="muted">Obrazy bez rejestru (np. <code>nginx</code>) są pobierane z docker.io. Pierwsze uruchomienie może potrwać (pobieranie obrazu).
-  Wartości zmiennych: litery, cyfry i znaki <code>_ @ + = : , . / -</code>.</p>
+  Wartości zmiennych są zapisywane w pliku o trybie 0600 na Twoim koncie, nie w definicji kontenera.</p>
 </section>
 {{end}}

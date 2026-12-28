@@ -16,7 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
+	"github.com/example/podhost/internal/agent"
 )
 
 // Agent to API agenta używane przez panel (interfejs ułatwia testy).
@@ -37,6 +37,12 @@ type Agent interface {
 	ContainerAction(ctx context.Context, account, name, action string) error
 	DeleteContainer(ctx context.Context, account, name string, purgeData bool) error
 	ContainerLogs(ctx context.Context, account, name string, lines int) (*agent.ContainerLogs, error)
+	ListProjects(ctx context.Context, account string) ([]agent.ProjectInfo, error)
+	GetProject(ctx context.Context, account, name string) (*agent.ProjectInfo, error)
+	CreateProject(ctx context.Context, account string, req agent.CreateProjectRequest) (*agent.ProjectInfo, error)
+	UpdateProject(ctx context.Context, account, name string, req agent.UpdateProjectRequest) (*agent.ProjectInfo, error)
+	ProjectAction(ctx context.Context, account, name, action string) error
+	DeleteProject(ctx context.Context, account, name string, purgeData bool) error
 	// DialShell otwiera WebSocket do terminala kontenera (po gnieździe agenta).
 	DialShell(ctx context.Context, account, name string, cols, rows int) (*websocket.Conn, error)
 }
@@ -235,4 +241,49 @@ func (c *Client) DialShell(ctx context.Context, account, name string, cols, rows
 	}
 	conn.SetReadLimit(1 << 20)
 	return conn, nil
+}
+
+func projectPath(account, name string) string {
+	return "/v1/accounts/" + url.PathEscape(account) + "/projects/" + url.PathEscape(name)
+}
+
+func (c *Client) ListProjects(ctx context.Context, account string) ([]agent.ProjectInfo, error) {
+	var out []agent.ProjectInfo
+	return out, c.do(ctx, "GET", "/v1/accounts/"+url.PathEscape(account)+"/projects", nil, &out)
+}
+
+func (c *Client) GetProject(ctx context.Context, account, name string) (*agent.ProjectInfo, error) {
+	var out agent.ProjectInfo
+	if err := c.do(ctx, "GET", projectPath(account, name), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) CreateProject(ctx context.Context, account string, req agent.CreateProjectRequest) (*agent.ProjectInfo, error) {
+	var out agent.ProjectInfo
+	if err := c.do(ctx, "POST", "/v1/accounts/"+url.PathEscape(account)+"/projects", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) UpdateProject(ctx context.Context, account, name string, req agent.UpdateProjectRequest) (*agent.ProjectInfo, error) {
+	var out agent.ProjectInfo
+	if err := c.do(ctx, "PUT", projectPath(account, name), req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) ProjectAction(ctx context.Context, account, name, action string) error {
+	return c.do(ctx, "POST", projectPath(account, name)+"/"+url.PathEscape(action), nil, nil)
+}
+
+func (c *Client) DeleteProject(ctx context.Context, account, name string, purgeData bool) error {
+	p := projectPath(account, name)
+	if purgeData {
+		p += "?purge_data=true"
+	}
+	return c.do(ctx, "DELETE", p, nil, nil)
 }

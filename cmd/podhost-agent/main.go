@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
+	"github.com/example/podhost/internal/agent"
 )
 
 var version = "dev"

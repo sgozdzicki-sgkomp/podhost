@@ -14,7 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
+	"github.com/example/podhost/internal/agent"
 )
 
 // fakeAgent to atrapa agenta w pamięci.
@@ -25,6 +25,7 @@ type fakeAgent struct {
 	calls    []string
 	down     bool
 
+	projects   map[string]*agent.ProjectInfo   // "konto/nazwa"
 	containers map[string]*agent.ContainerInfo // "konto/nazwa"
 	logs       agent.ContainerLogs
 	dial       func(account, name string, cols, rows int) (*websocket.Conn, error)
@@ -34,6 +35,7 @@ func newFakeAgent() *fakeAgent {
 	return &fakeAgent{
 		accounts:   map[string]*agent.Account{},
 		containers: map[string]*agent.ContainerInfo{},
+		projects:   map[string]*agent.ProjectInfo{},
 		users: map[string][2]string{
 			"moon":  {"admin-haslo-123", agent.RoleAdmin},
 			"alice": {"alice-haslo-123", agent.RoleCustomer},
@@ -500,7 +502,7 @@ func (f *fakeAgent) GetContainer(_ context.Context, account, name string) (*agen
 }
 
 func (f *fakeAgent) CreateContainer(_ context.Context, account string, r agent.CreateContainerRequest) (*agent.ContainerInfo, error) {
-	f.rec(fmt.Sprintf("create-container %s %s image=%s start=%v env=%v path=%s", account, r.Name, r.Image, r.Start, r.Env, r.DataPath))
+	f.rec(fmt.Sprintf("create-container %s %s image=%s start=%v env=%v path=%s cmd=%q interactive=%v", account, r.Name, r.Image, r.Start, r.Env, r.DataPath, r.Command, r.Interactive))
 	if r.Name == "dup" {
 		return nil, &APIError{Status: 409, Message: "conflict: kontener już istnieje"}
 	}
@@ -533,4 +535,73 @@ func (f *fakeAgent) DialShell(_ context.Context, account, name string, cols, row
 		return nil, &APIError{Status: 409, Message: "conflict: kontener nie działa (stan: inactive)"}
 	}
 	return f.dial(account, name, cols, rows)
+}
+
+// ---- projekty w atrapie (z PRAWDZIWYM parserem compose) ----
+
+func (f *fakeAgent) ListProjects(_ context.Context, account string) ([]agent.ProjectInfo, error) {
+	var out []agent.ProjectInfo
+	for k, p := range f.projects {
+		if strings.HasPrefix(k, account+"/") {
+			out = append(out, *p)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAgent) GetProject(_ context.Context, account, name string) (*agent.ProjectInfo, error) {
+	if p, ok := f.projects[account+"/"+name]; ok {
+		return p, nil
+	}
+	return nil, &APIError{Status: 404, Message: "not found: projekt \"" + name + "\""}
+}
+
+func (f *fakeAgent) buildProject(name, compose string) (*agent.ProjectInfo, error) {
+	res, err := agent.ParseCompose(name, []byte(compose))
+	if err != nil {
+		return nil, &APIError{Status: 400, Message: err.Error()}
+	}
+	p := &agent.ProjectInfo{Project: agent.Project{Name: name, Compose: compose, Warnings: res.Warnings}}
+	for _, c := range res.Containers {
+		p.Services = append(p.Services, c.Name)
+		p.Containers = append(p.Containers, agent.ContainerInfo{Container: c, State: "inactive"})
+	}
+	return p, nil
+}
+
+func (f *fakeAgent) CreateProject(_ context.Context, account string, r agent.CreateProjectRequest) (*agent.ProjectInfo, error) {
+	f.rec(fmt.Sprintf("create-project %s %s start=%v", account, r.Name, r.Start))
+	if _, ok := f.projects[account+"/"+r.Name]; ok {
+		return nil, &APIError{Status: 409, Message: "conflict: projekt już istnieje"}
+	}
+	p, err := f.buildProject(r.Name, r.Compose)
+	if err != nil {
+		return nil, err
+	}
+	f.projects[account+"/"+r.Name] = p
+	return p, nil
+}
+
+func (f *fakeAgent) UpdateProject(_ context.Context, account, name string, r agent.UpdateProjectRequest) (*agent.ProjectInfo, error) {
+	f.rec(fmt.Sprintf("update-project %s %s restart=%v", account, name, r.Restart))
+	if _, ok := f.projects[account+"/"+name]; !ok {
+		return nil, &APIError{Status: 404, Message: "not found"}
+	}
+	p, err := f.buildProject(name, r.Compose)
+	if err != nil {
+		return nil, err
+	}
+	f.projects[account+"/"+name] = p
+	return p, nil
+}
+
+func (f *fakeAgent) ProjectAction(_ context.Context, account, name, action string) error {
+	f.rec("project-" + action + " " + account + " " + name)
+	return nil
+}
+
+func (f *fakeAgent) DeleteProject(_ context.Context, account, name string, purge bool) error {
+	f.rec(fmt.Sprintf("project-delete %s %s purge=%v", account, name, purge))
+	delete(f.projects, account+"/"+name)
+	return nil
 }

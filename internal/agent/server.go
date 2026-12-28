@@ -61,6 +61,13 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("DELETE /v1/accounts/{name}/containers/{c}", s.deleteContainer)
 	mux.HandleFunc("GET /v1/accounts/{name}/containers/{c}/logs", s.containerLogs)
 	mux.HandleFunc("GET /v1/accounts/{name}/containers/{c}/shell", s.shell)
+
+	mux.HandleFunc("GET /v1/accounts/{name}/projects", s.listProjects)
+	mux.HandleFunc("POST /v1/accounts/{name}/projects", s.createProject)
+	mux.HandleFunc("GET /v1/accounts/{name}/projects/{p}", s.getProject)
+	mux.HandleFunc("PUT /v1/accounts/{name}/projects/{p}", s.updateProject)
+	mux.HandleFunc("POST /v1/accounts/{name}/projects/{p}/{action}", s.projectAction)
+	mux.HandleFunc("DELETE /v1/accounts/{name}/projects/{p}", s.deleteProject)
 	return mux
 }
 
@@ -133,7 +140,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 // decode czyta JSON z limitem 64 KiB i odrzuca nieznane pola.
 // Gdy optional=true, pusty body oznacza wartość zerową.
 func decode(w http.ResponseWriter, r *http.Request, v any, optional bool) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		if optional && errors.Is(err, io.EOF) {

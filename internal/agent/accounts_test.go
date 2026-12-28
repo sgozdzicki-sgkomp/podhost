@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ type fakeRunner struct {
 	units          map[string]string // plik unitu (zapisany "jako użytkownik") -> treść
 	active         map[string]string // usługa -> ActiveState
 	stdins         []string          // stdin kolejnych wywołań RunAs (do asercji)
+	escapeBind     bool              // symuluje bind mount wskazujący poza katalog projektu
 	quadletRejects bool              // symuluje odrzucenie definicji przez Quadlet
 	groups         map[string]string // nazwa -> linia /etc/group
 	passwords      map[string]string // użytkownik -> hasło (ustawiane przez chpasswd)
@@ -344,11 +346,19 @@ func (f *fakeRunner) RunAs(_ context.Context, c Cred, stdin string, name string,
 	}
 	switch name {
 	case "sh":
-		file := args[len(args)-1]
-		if strings.Contains(args[1], "cat >") {
-			f.units[file] = stdin
-		} else {
-			delete(f.units, file)
+		// args: -c <skrypt> sh <ścieżki względne do $HOME...>; klucz w f.units to nazwa pliku
+		script, rels := args[1], args[3:]
+		switch script {
+		case writeRelScript:
+			f.units[path.Base(rels[0])] = stdin
+		case removeRelScript:
+			for _, r := range rels {
+				delete(f.units, path.Base(r))
+			}
+		case checkBindsScript:
+			if f.escapeBind {
+				return "", &CmdError{Cmd: name, Args: args, ExitCode: 3, Stderr: "bind mount " + rels[1] + " wskazuje poza katalog projektu"}
+			}
 		}
 	case "systemctl":
 		return f.systemctlUser(args), nil
@@ -377,7 +387,12 @@ func (f *fakeRunner) systemctlUser(args []string) string {
 		var b strings.Builder
 		for _, u := range units {
 			load := "not-found"
-			if _, ok := f.units[strings.TrimSuffix(u, ".service")+".container"]; ok && !f.quadletRejects {
+			base := strings.TrimSuffix(u, ".service")
+			file := base + ".container"
+			if strings.HasSuffix(base, "-network") {
+				file = strings.TrimSuffix(base, "-network") + ".network"
+			}
+			if _, ok := f.units[file]; ok && !f.quadletRejects {
 				load = "loaded"
 			}
 			st := f.active[u]
@@ -389,4 +404,15 @@ func (f *fakeRunner) systemctlUser(args []string) string {
 		return b.String()
 	}
 	return ""
+}
+
+// anyCall zwraca liczbę wywołań zawierających podciąg.
+func (f *fakeRunner) anyCall(sub string) int {
+	n := 0
+	for _, c := range f.calls {
+		if strings.Contains(c, sub) {
+			n++
+		}
+	}
+	return n
 }

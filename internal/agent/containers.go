@@ -19,15 +19,36 @@ import (
 
 // Kontenery klienta to rootless Podman uruchamiany przez Quadlet w user managerze
 // systemd tego klienta. Źródłem prawdy jest rejestr agenta (StateDir/containers/<konto>.json);
-// plik ~/.config/containers/systemd/podhost-<nazwa>.container jest z niego wyprowadzany
-// (przy tworzeniu, starcie i restarcie), więc ręczne zmiany w pliku są nadpisywane.
+// pliki w katalogu domowym klienta są z niego wyprowadzane (przy tworzeniu, starcie i restarcie),
+// więc ręczne zmiany tych plików są nadpisywane:
+//
+//	~/.config/containers/systemd/podhost-<nazwa>.container  definicja Quadlet
+//	~/.config/podhost/env/podhost-<nazwa>.env               zmienne środowiskowe (0600)
+
+type Mount struct {
+	Kind    string `json:"kind"`              // "volume" | "bind"
+	Source  string `json:"source"`            // volume: pełna nazwa wolumenu; bind: ścieżka względna w katalogu projektu
+	Target  string `json:"target"`            // ścieżka w kontenerze
+	Options string `json:"options,omitempty"` // podzbiór: ro, z, Z (rozdzielone przecinkami)
+}
 
 type Container struct {
-	Name      string            `json:"name"`
-	Image     string            `json:"image"`
-	Env       map[string]string `json:"env,omitempty"`
-	DataPath  string            `json:"data_path,omitempty"` // ścieżka w kontenerze na trwały wolumen
-	CreatedAt time.Time         `json:"created_at"`
+	Name        string            `json:"name"`
+	Image       string            `json:"image"`
+	Env         map[string]string `json:"env,omitempty"`
+	DataPath    string            `json:"data_path,omitempty"`   // ścieżka w kontenerze na trwały wolumen
+	Command     []string          `json:"command,omitempty"`     // argumenty po nazwie obrazu (zastępują CMD obrazu)
+	Interactive bool              `json:"interactive,omitempty"` // --interactive --tty: powłoka obrazu nie kończy się od razu
+	CreatedAt   time.Time         `json:"created_at"`
+
+	// Pola kontenerów z projektu compose.
+	Project   string   `json:"project,omitempty"`
+	Service   string   `json:"service,omitempty"`
+	Mounts    []Mount  `json:"mounts,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"` // nazwy kontenerów tego samego projektu
+	Restart   string   `json:"restart,omitempty"`    // no | on-failure | always (domyślnie on-failure)
+	WorkDir   string   `json:"work_dir,omitempty"`
+	User      string   `json:"user,omitempty"` // uid[:gid] lub nazwa[:grupa] z obrazu
 }
 
 // ContainerInfo to kontener wraz ze stanem usługi systemd.
@@ -38,11 +59,13 @@ type ContainerInfo struct {
 }
 
 type CreateContainerRequest struct {
-	Name     string            `json:"name"`
-	Image    string            `json:"image"`
-	Env      map[string]string `json:"env,omitempty"`
-	DataPath string            `json:"data_path,omitempty"`
-	Start    bool              `json:"start"`
+	Name        string            `json:"name"`
+	Image       string            `json:"image"`
+	Env         map[string]string `json:"env,omitempty"`
+	DataPath    string            `json:"data_path,omitempty"`
+	Command     []string          `json:"command,omitempty"`
+	Interactive bool              `json:"interactive,omitempty"`
+	Start       bool              `json:"start"`
 }
 
 type ContainerLogs struct {
@@ -53,14 +76,10 @@ type ContainerLogs struct {
 var (
 	containerNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
 	envKeyRe        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
-	// Wartości zmiennych: celowo wąski zestaw znaków. Wyklucza cudzysłowy, backslash, $, %, #,
-	// spacje i znaki sterujące, czyli wszystko, co ma znaczenie w plikach unitów systemd.
-	envValRe   = regexp.MustCompile(`^[A-Za-z0-9_@+=:,./-]{0,256}$`)
-	imageRe    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$`)
-	dataPathRe = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,200}$`)
+	imageRe         = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$`)
+	dataPathRe      = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,200}$`)
+	safeHomeRe      = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 )
-
-const maxEnvVars = 20
 
 func validateContainerName(n string) error {
 	if !containerNameRe.MatchString(n) {
@@ -88,6 +107,13 @@ func normalizeImage(img string) (string, error) {
 	}
 }
 
+func validateDataPath(p string) error {
+	if !dataPathRe.MatchString(p) || path.Clean(p) != p || p == "/" {
+		return invalidf("ścieżka %q: oczekiwano znormalizowanej ścieżki bezwzględnej, np. /var/lib/data", p)
+	}
+	return nil
+}
+
 func validateContainer(req CreateContainerRequest) (Container, error) {
 	c := Container{Name: req.Name}
 	if err := validateContainerName(req.Name); err != nil {
@@ -98,55 +124,117 @@ func validateContainer(req CreateContainerRequest) (Container, error) {
 		return c, err
 	}
 	c.Image = img
-	if len(req.Env) > maxEnvVars {
-		return c, invalidf("za dużo zmiennych środowiskowych (max %d)", maxEnvVars)
-	}
-	for k, v := range req.Env {
-		if !envKeyRe.MatchString(k) {
-			return c, invalidf("nazwa zmiennej %q: dozwolone [A-Za-z_][A-Za-z0-9_]*", k)
-		}
-		if !envValRe.MatchString(v) {
-			return c, invalidf("wartość zmiennej %s: dozwolone tylko znaki A-Z a-z 0-9 _ @ + = : , . / - (max 256)", k)
-		}
+	if err := validateEnv(req.Env); err != nil {
+		return c, err
 	}
 	if len(req.Env) > 0 {
 		c.Env = req.Env
 	}
 	if req.DataPath != "" {
-		if !dataPathRe.MatchString(req.DataPath) || path.Clean(req.DataPath) != req.DataPath {
-			return c, invalidf("ścieżka danych %q: oczekiwano znormalizowanej ścieżki bezwzględnej, np. /var/lib/data", req.DataPath)
+		if err := validateDataPath(req.DataPath); err != nil {
+			return c, err
 		}
 		c.DataPath = req.DataPath
 	}
+	if err := validateCommand(req.Command); err != nil {
+		return c, err
+	}
+	c.Command = req.Command
+	c.Interactive = req.Interactive
 	return c, nil
 }
 
-func unitBase(name string) string    { return "podhost-" + name }
-func unitFile(name string) string    { return unitBase(name) + ".container" }
-func unitService(name string) string { return unitBase(name) + ".service" }
-func volumeName(name string) string  { return unitBase(name) + "-data" }
+func unitBase(name string) string       { return "podhost-" + name }
+func unitFile(name string) string       { return unitBase(name) + ".container" }
+func unitService(name string) string    { return unitBase(name) + ".service" }
+func volumeName(name string) string     { return unitBase(name) + "-data" }
+func networkName(project string) string { return unitBase(project) }
+func networkFile(project string) string { return networkName(project) + ".network" }
+func networkService(project string) string {
+	return networkName(project) + "-network.service"
+}
 
-// renderQuadlet generuje definicję Quadlet. Wszystkie wartości przeszły walidację
-// whitelistową, więc nie ma w nich znaków, które otwierałyby nowe linie czy sekcje.
-func renderQuadlet(c Container) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Managed by podhost - manual edits are overwritten.\n")
-	fmt.Fprintf(&b, "[Unit]\nDescription=podhost container %s\n\n", c.Name)
-	fmt.Fprintf(&b, "[Container]\nImage=%s\nContainerName=%s\nLabel=io.podhost.managed=true\n", c.Image, unitBase(c.Name))
-	keys := make([]string, 0, len(c.Env))
-	for k := range c.Env {
+const (
+	quadletDir  = ".config/containers/systemd"
+	envDir      = ".config/podhost/env"
+	projectsDir = "podhost"
+)
+
+func envFileRel(name string) string       { return envDir + "/" + unitBase(name) + ".env" }
+func unitFileRel(name string) string      { return quadletDir + "/" + unitFile(name) }
+func projectDirRel(project string) string { return projectsDir + "/" + project }
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	for _, k := range keys {
-		fmt.Fprintf(&b, "Environment=%s=%s\n", k, c.Env[k])
+	return keys
+}
+
+// renderQuadlet generuje definicję Quadlet. Wartości przeszły walidację whitelistową lub są
+// kodowane (komenda), więc nie ma w nich znaków, które otwierałyby nowe linie czy sekcje.
+// home jest potrzebny tylko dla zmiennych środowiskowych i bind mountów (ścieżki bezwzględne).
+func renderQuadlet(c Container, home string) string {
+	var b strings.Builder
+	w := func(f string, a ...any) { fmt.Fprintf(&b, f, a...) }
+
+	w("# Managed by podhost - manual edits are overwritten.\n[Unit]\nDescription=podhost container %s\n", c.Name)
+	for _, d := range c.DependsOn {
+		w("After=%s\nRequires=%s\n", unitService(d), unitService(d))
+	}
+	w("\n[Container]\nImage=%s\nContainerName=%s\nLabel=io.podhost.managed=true\n", c.Image, unitBase(c.Name))
+	if len(c.Env) > 0 {
+		w("EnvironmentFile=%s/%s\n", home, envFileRel(c.Name))
 	}
 	if c.DataPath != "" {
-		fmt.Fprintf(&b, "Volume=%s:%s\n", volumeName(c.Name), c.DataPath)
+		w("Volume=%s:%s\n", volumeName(c.Name), c.DataPath)
+	}
+	for _, m := range c.Mounts {
+		src := m.Source
+		if m.Kind == "bind" {
+			src = home + "/" + projectDirRel(c.Project)
+			if m.Source != "." {
+				src += "/" + m.Source
+			}
+		}
+		opt := ""
+		if m.Options != "" {
+			opt = ":" + m.Options
+		}
+		w("Volume=%s:%s%s\n", src, m.Target, opt)
+	}
+	if c.Project != "" {
+		w("Network=%s\nPodmanArgs=--network-alias=%s\n", networkFile(c.Project), c.Service)
+	}
+	if c.Interactive {
+		w("PodmanArgs=--interactive --tty\n")
+	}
+	if c.WorkDir != "" {
+		w("WorkingDir=%s\n", c.WorkDir)
+	}
+	if c.User != "" {
+		u, g, hasG := strings.Cut(c.User, ":")
+		w("User=%s\n", u)
+		if hasG {
+			w("Group=%s\n", g)
+		}
+	}
+	if len(c.Command) > 0 {
+		w("Exec=%s\n", execLine(c.Command))
+	}
+	restart := c.Restart
+	if restart == "" {
+		restart = "on-failure"
 	}
 	// Obraz bywa duży: domyślne 90 s na start nie wystarcza na pobranie.
-	fmt.Fprintf(&b, "\n[Service]\nRestart=on-failure\nTimeoutStartSec=900\n\n[Install]\nWantedBy=default.target\n")
+	w("\n[Service]\nRestart=%s\nTimeoutStartSec=900\n\n[Install]\nWantedBy=default.target\n", restart)
 	return b.String()
+}
+
+func renderNetwork(project string) string {
+	return fmt.Sprintf("# Managed by podhost - manual edits are overwritten.\n[Network]\nNetworkName=%s\n", networkName(project))
 }
 
 // ---------- rejestr ----------
@@ -197,11 +285,20 @@ func (s containerStore) save(account string, list []Container) error {
 	return writeFileAtomic(p, append(data, '\n'), 0o600)
 }
 
-// ---------- operacje ----------
+// ---------- operacje jako użytkownik ----------
+//
+// Skrypty dostają ścieżki wyłącznie jako argumenty pozycyjne (nigdy sklejane w tekście),
+// względne do $HOME, zbudowane z zwalidowanych nazw.
 
 const (
-	writeUnitScript  = `set -e; umask 077; d="$HOME/.config/containers/systemd"; mkdir -p "$d"; cat > "$d/$1.tmp"; mv -f "$d/$1.tmp" "$d/$1"`
-	removeUnitScript = `rm -f "$HOME/.config/containers/systemd/$1"`
+	writeRelScript  = `set -e; umask 077; cd "$HOME"; mkdir -p -- "$(dirname -- "$1")"; cat > "$1.tmp"; mv -f -- "$1.tmp" "$1"`
+	removeRelScript = `cd "$HOME"; for f in "$@"; do rm -f -- "$f"; done`
+	mkdirsScript    = `set -e; umask 077; cd "$HOME"; for d in "$@"; do mkdir -p -- "$d"; done`
+	rmTreeScript    = `cd "$HOME"; rm -rf -- "$1"`
+	// Sprawdza, że katalogi bind mountów po rozwinięciu dowiązań nadal leżą w katalogu projektu.
+	// To obrona warstwowa, nie granica bezpieczeństwa: między sprawdzeniem a startem użytkownik
+	// mógłby podmienić dowiązanie. Prawdziwą granicą są uprawnienia UID klienta.
+	checkBindsScript = `set -e; cd "$HOME"; base=$(realpath -m -- "$1"); shift; for d in "$@"; do r=$(realpath -m -- "$d"); case "$r" in "$base"|"$base"/*) ;; *) echo "bind mount $d wskazuje poza katalog projektu" >&2; exit 3;; esac; done`
 )
 
 func (m *Manager) cred(acc *Account) Cred {
@@ -213,6 +310,21 @@ func (m *Manager) userCmd(ctx context.Context, acc *Account, stdin, name string,
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	return m.run.RunAs(ctx, m.cred(acc), stdin, name, args...)
+}
+
+func (m *Manager) writeRel(ctx context.Context, acc *Account, rel, content string) error {
+	_, err := m.userCmd(ctx, acc, content, "sh", "-c", writeRelScript, "sh", rel)
+	return err
+}
+
+func (m *Manager) removeRel(ctx context.Context, acc *Account, rels ...string) error {
+	_, err := m.userCmd(ctx, acc, "", "sh", append([]string{"-c", removeRelScript, "sh"}, rels...)...)
+	return err
+}
+
+func (m *Manager) mkdirs(ctx context.Context, acc *Account, rels ...string) error {
+	_, err := m.userCmd(ctx, acc, "", "sh", append([]string{"-c", mkdirsScript, "sh"}, rels...)...)
+	return err
 }
 
 // ensureUserManager startuje user@UID.service (idempotentnie), bo po świeżym enable-linger
@@ -248,28 +360,116 @@ func findContainer(list []Container, name string) int {
 	return -1
 }
 
-// installUnit zapisuje plik Quadlet (jako użytkownik), przeładowuje user managera
-// i sprawdza, że Quadlet faktycznie wygenerował usługę.
-func (m *Manager) installUnit(ctx context.Context, acc *Account, c Container) error {
-	if _, err := m.userCmd(ctx, acc, renderQuadlet(c), "sh", "-c", writeUnitScript, "sh", unitFile(c.Name)); err != nil {
+func needsHome(c Container) bool {
+	if len(c.Env) > 0 {
+		return true
+	}
+	for _, mt := range c.Mounts {
+		if mt.Kind == "bind" {
+			return true
+		}
+	}
+	return false
+}
+
+// writeContainerFiles zapisuje (jako użytkownik) definicję Quadlet i plik zmiennych.
+func (m *Manager) writeContainerFiles(ctx context.Context, acc *Account, c Container) error {
+	if needsHome(c) && !safeHomeRe.MatchString(acc.Home) {
+		return invalidf("katalog domowy konta (%q) zawiera znaki, z którymi zmienne środowiskowe i bind mounty nie działają", acc.Home)
+	}
+	if len(c.Env) > 0 {
+		if err := m.writeRel(ctx, acc, envFileRel(c.Name), renderEnvFile(c.Env)); err != nil {
+			return fmt.Errorf("zapis zmiennych środowiskowych: %w", err)
+		}
+	} else if err := m.removeRel(ctx, acc, envFileRel(c.Name)); err != nil {
+		return fmt.Errorf("usuwanie zmiennych środowiskowych: %w", err)
+	}
+	if c.Project != "" {
+		if err := m.writeRel(ctx, acc, quadletDir+"/"+networkFile(c.Project), renderNetwork(c.Project)); err != nil {
+			return fmt.Errorf("zapis definicji sieci: %w", err)
+		}
+	}
+	if err := m.writeRel(ctx, acc, unitFileRel(c.Name), renderQuadlet(c, acc.Home)); err != nil {
 		return fmt.Errorf("zapis definicji kontenera: %w", err)
-	}
-	if _, err := m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload"); err != nil {
-		return fmt.Errorf("daemon-reload: %w", err)
-	}
-	out, err := m.userCmd(ctx, acc, "", "systemctl", "--user", "show", "--property=LoadState", unitService(c.Name))
-	if err != nil {
-		return fmt.Errorf("systemctl show: %w", err)
-	}
-	if !strings.Contains(out, "LoadState=loaded") {
-		m.removeUnit(ctx, acc, c.Name)
-		return invalidf("Quadlet odrzucił definicję kontenera (sprawdź obraz i ustawienia)")
 	}
 	return nil
 }
 
+// reloadVerify przeładowuje user managera i sprawdza, że Quadlet wygenerował wszystkie usługi.
+func (m *Manager) reloadVerify(ctx context.Context, acc *Account, services ...string) error {
+	if _, err := m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload"); err != nil {
+		return fmt.Errorf("daemon-reload: %w", err)
+	}
+	args := append([]string{"--user", "show", "--property=Id,LoadState"}, services...)
+	out, err := m.userCmd(ctx, acc, "", "systemctl", args...)
+	if err != nil {
+		return fmt.Errorf("systemctl show: %w", err)
+	}
+	for _, block := range strings.Split(strings.TrimSpace(out), "\n\n") {
+		if !strings.Contains(block, "LoadState=loaded") {
+			return invalidf("Quadlet odrzucił definicję (sprawdź obraz i ustawienia)")
+		}
+	}
+	return nil
+}
+
+// checkBinds weryfikuje bind mounty projektu (patrz checkBindsScript).
+func (m *Manager) checkBinds(ctx context.Context, acc *Account, project string, cs ...Container) error {
+	var dirs []string
+	for _, c := range cs {
+		for _, mt := range c.Mounts {
+			if mt.Kind == "bind" {
+				dirs = append(dirs, projectDirRel(project)+"/"+mt.Source)
+			}
+		}
+	}
+	if len(dirs) == 0 {
+		return nil
+	}
+	args := append([]string{"-c", checkBindsScript, "sh", projectDirRel(project)}, dirs...)
+	if _, err := m.userCmd(ctx, acc, "", "sh", args...); err != nil {
+		var ce *CmdError
+		if errors.As(err, &ce) && ce.ExitCode == 3 {
+			return invalidf("%s", ce.Stderr)
+		}
+		return fmt.Errorf("sprawdzanie bind mountów: %w", err)
+	}
+	return nil
+}
+
+// installUnit zapisuje pliki kontenera, przeładowuje user managera i weryfikuje usługę.
+func (m *Manager) installUnit(ctx context.Context, acc *Account, c Container) error {
+	if c.Project != "" {
+		if err := m.mkdirs(ctx, acc, bindDirs(c)...); err != nil {
+			return fmt.Errorf("tworzenie katalogów projektu: %w", err)
+		}
+		if err := m.checkBinds(ctx, acc, c.Project, c); err != nil {
+			return err
+		}
+	}
+	if err := m.writeContainerFiles(ctx, acc, c); err != nil {
+		return err
+	}
+	if err := m.reloadVerify(ctx, acc, unitService(c.Name)); err != nil {
+		_ = m.removeRel(ctx, acc, unitFileRel(c.Name), envFileRel(c.Name))
+		_, _ = m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload")
+		return err
+	}
+	return nil
+}
+
+func bindDirs(c Container) []string {
+	var d []string
+	for _, mt := range c.Mounts {
+		if mt.Kind == "bind" {
+			d = append(d, projectDirRel(c.Project)+"/"+mt.Source)
+		}
+	}
+	return d
+}
+
 func (m *Manager) removeUnit(ctx context.Context, acc *Account, name string) error {
-	if _, err := m.userCmd(ctx, acc, "", "sh", "-c", removeUnitScript, "sh", unitFile(name)); err != nil {
+	if err := m.removeRel(ctx, acc, unitFileRel(name), envFileRel(name)); err != nil {
 		return fmt.Errorf("usuwanie definicji kontenera: %w", err)
 	}
 	if _, err := m.userCmd(ctx, acc, "", "systemctl", "--user", "daemon-reload"); err != nil {
@@ -327,13 +527,17 @@ func (m *Manager) ListContainers(ctx context.Context, account string) ([]Contain
 	if err != nil {
 		return nil, err
 	}
+	return m.infos(ctx, acc, list), nil
+}
+
+func (m *Manager) infos(ctx context.Context, acc *Account, list []Container) []ContainerInfo {
 	states := m.unitStates(ctx, acc, list)
 	out := make([]ContainerInfo, 0, len(list))
 	for _, c := range list {
 		st := states[unitService(c.Name)]
 		out = append(out, ContainerInfo{Container: c, State: st.state, Detail: st.detail})
 	}
-	return out, nil
+	return out
 }
 
 func (m *Manager) GetContainer(ctx context.Context, account, name string) (*ContainerInfo, error) {
@@ -414,7 +618,7 @@ func (m *Manager) unitStates(ctx context.Context, acc *Account, list []Container
 }
 
 // ContainerAction wykonuje start, stop lub restart. Start i restart najpierw odtwarzają
-// plik Quadlet z rejestru, więc ręczne zmiany użytkownika w pliku nie mają wpływu.
+// pliki z rejestru, więc ręczne zmiany użytkownika w nich nie mają wpływu.
 func (m *Manager) ContainerAction(ctx context.Context, account, name, action string) error {
 	if action != "start" && action != "stop" && action != "restart" {
 		return invalidf("nieznana akcja %q", action)
@@ -443,12 +647,15 @@ func (m *Manager) ContainerAction(ctx context.Context, account, name, action str
 }
 
 // DeleteContainer zatrzymuje kontener i usuwa jego definicję. Dane z wolumenu zostają,
-// chyba że purgeData=true.
+// chyba że purgeData=true. Kontenery z projektu compose usuwa się razem z projektem.
 func (m *Manager) DeleteContainer(ctx context.Context, account, name string, purgeData bool) error {
 	defer m.lockAccount(account)()
-	acc, _, err := m.findOwned(account, name)
+	acc, c, err := m.findOwned(account, name)
 	if err != nil {
 		return err
+	}
+	if c.Project != "" {
+		return conflictf("kontener należy do projektu %q; usuń cały projekt albo zmień jego plik compose", c.Project)
 	}
 	if err := m.ensureUserManager(ctx, acc.UID); err != nil {
 		log.Printf("delete %s/%s: %v", account, name, err)

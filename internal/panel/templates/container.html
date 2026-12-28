@@ -7,7 +7,10 @@
   <table class="kv">
     <tr><th>Obraz</th><td><code>{{.Image}}</code></td></tr>
     <tr><th>Stan</th><td>{{stateLabel .State}}{{if .Detail}} <small class="muted">({{.Detail}})</small>{{end}}</td></tr>
-    <tr><th>Zmienne</th><td>{{range $k, $v := .Env}}<code>{{$k}}={{$v}}</code> {{else}}<span class="muted">brak</span>{{end}}</td></tr>
+    {{if .Project}}<tr><th>Projekt</th><td><a href="/projects/{{.Project}}">{{.Project}}</a> (usługa <code>{{.Service}}</code>)</td></tr>{{end}}
+    <tr><th>Komenda</th><td>{{if .Command}}<code>{{cmdText .Command}}</code>{{else}}<span class="muted">domyślna z obrazu</span>{{end}}{{if .Interactive}} <span class="badge st-off">tryb interaktywny</span>{{end}}</td></tr>
+    <tr><th>Zmienne</th><td>{{range $k, $v := .Env}}<code>{{$k}}</code> {{else}}<span class="muted">brak</span>{{end}}{{if .Env}}<small class="muted">(wartości ukryte)</small>{{end}}</td></tr>
+    {{range .Mounts}}<tr><th>Wolumen</th><td><code>{{.Source}}</code> → <code>{{.Target}}</code>{{if .Options}} <small class="muted">({{.Options}})</small>{{end}}</td></tr>{{end}}
     <tr><th>Trwałe dane</th><td>{{if .DataPath}}<code>{{.DataPath}}</code>{{else}}<span class="muted">brak (system plików znika po zatrzymaniu)</span>{{end}}</td></tr>
     <tr><th>Utworzono</th><td>{{date .CreatedAt}}</td></tr>
   </table>
@@ -28,6 +31,12 @@
   <p class="muted"><a href="/containers/{{.Name}}">Odśwież</a></p>
 </section>
 
+{{if .Project}}
+<section class="card">
+  <h2>Usuwanie</h2>
+  <p class="muted">Ten kontener należy do projektu <a href="/projects/{{.Project}}">{{.Project}}</a>. Aby go usunąć, zmień plik compose albo usuń cały projekt.</p>
+</section>
+{{else}}
 <section class="card danger">
   <h2>Usuń kontener</h2>
   <form method="post" action="/containers/{{.Name}}/delete" autocomplete="off">
@@ -37,5 +46,6 @@
     <button type="submit" class="btn-danger">Usuń kontener</button>
   </form>
 </section>
+{{end}}
 {{end}}
 {{end}}
