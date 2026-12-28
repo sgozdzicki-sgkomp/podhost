@@ -11,7 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/example/podhost/internal/agent"
+	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
 func customerEnv(t *testing.T) (*env, *http.Cookie, string) {

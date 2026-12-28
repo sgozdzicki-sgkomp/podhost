@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	yaml "github.com/example/podhost/internal/yamlv3"
+	yaml "github.com/sgozdzicki-sgkomp/podhost/internal/yamlv3"
 )
 
 // Obsługa pliku docker-compose.yaml: wąski, ŚCISŁY podzbiór specyfikacji, tłumaczony na

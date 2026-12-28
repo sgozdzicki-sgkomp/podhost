@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/example/podhost/internal/agent"
+	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
 // Projekty compose. Tak jak przy kontenerach, konto zawsze pochodzi z sesji.
