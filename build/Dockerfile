@@ -18,6 +18,9 @@ RUN apt-get update \
 RUN GOBIN=/usr/local/bin go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v${NFPM_VERSION} \
  && rm -rf /go/pkg /root/.cache
 
+RUN printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/podman \
+ && chmod +x /usr/local/bin/podman
+
 ENV CGO_ENABLED=0 GOFLAGS=-buildvcs=false
 WORKDIR /src
 LABEL org.opencontainers.image.description="podhost package builder (deb/rpm)"
