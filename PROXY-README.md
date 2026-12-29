@@ -5,10 +5,10 @@ Podhost's web panel does not provide a TLS listener. It serves HTTP on
 put a reverse proxy in front of it. The proxy terminates TLS and forwards
 requests to the panel.
 
-This guide covers Caddy, Nginx, and Apache HTTP Server on Rocky Linux 9. The
-examples use `panel.example.com`; replace it with a DNS name or IP address that
-resolves to the server. The name used in the URL must also appear in the
-certificate's Subject Alternative Name (SAN).
+This guide covers Caddy, Nginx, and Apache HTTP Server on Rocky Linux 9,
+Debian, and Ubuntu. The examples use `panel.example.com`; replace it with a
+DNS name or IP address that resolves to the server. The name used in the URL
+must also appear in the certificate's Subject Alternative Name (SAN).
 
 ## Shared Podhost Configuration
 
@@ -85,6 +85,18 @@ sudo install -m 0644 podhost.crt \
 sudo update-ca-trust
 ```
 
+On Debian or Ubuntu clients, install a self-signed certificate or Caddy's
+public root certificate with:
+
+```sh
+sudo install -m 0644 podhost.crt \
+  /usr/local/share/ca-certificates/podhost.crt
+sudo update-ca-certificates
+```
+
+Use the public certificate file (`podhost.crt` or `root.crt`), not the private
+key.
+
 Restart the browser after updating its trust store. Some browsers use a
 separate certificate store. Do not use `curl -k` as a permanent workaround;
 it disables certificate verification.
@@ -134,6 +146,35 @@ sudo install -m 0644 root.crt \
   /etc/pki/ca-trust/source/anchors/podhost-caddy-root.crt
 sudo update-ca-trust
 ```
+
+### Debian and Ubuntu: Caddy
+
+Install Caddy from its official Debian package repository:
+
+```sh
+sudo apt update
+sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
+  | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
+  | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install caddy
+```
+
+Use the same `/etc/caddy/Caddyfile` shown above. Validate and start it:
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl enable --now caddy
+sudo systemctl reload caddy
+```
+
+Caddy's local CA root is usually below
+`/var/lib/caddy/.local/share/caddy/` when running as the packaged system
+service. Locate `pki/authorities/local/root.crt` and install that public
+certificate on Debian or Ubuntu clients with `update-ca-certificates` as
+described above.
 
 ## Nginx
 
@@ -190,6 +231,48 @@ sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 ```
 
+### Debian and Ubuntu: Nginx
+
+Install Nginx and OpenSSL:
+
+```sh
+sudo apt update
+sudo apt install nginx openssl
+```
+
+Create a self-signed certificate using the Debian/Ubuntu paths:
+
+```sh
+sudo install -d -m 0755 /etc/ssl/certs
+sudo install -d -m 0700 /etc/ssl/private
+sudo openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 \
+  -keyout /etc/ssl/private/podhost.key \
+  -out /etc/ssl/certs/podhost.crt \
+  -subj "/CN=panel.example.com" \
+  -addext "subjectAltName=DNS:panel.example.com,IP:192.0.2.10"
+sudo chmod 0600 /etc/ssl/private/podhost.key
+```
+
+Create `/etc/nginx/sites-available/podhost` with the Nginx server
+configuration shown above, changing the certificate directives to:
+
+```nginx
+ssl_certificate     /etc/ssl/certs/podhost.crt;
+ssl_certificate_key /etc/ssl/private/podhost.key;
+```
+
+Enable the site and reload Nginx:
+
+```sh
+sudo ln -s /etc/nginx/sites-available/podhost /etc/nginx/sites-enabled/podhost
+sudo nginx -t
+sudo systemctl enable --now nginx
+sudo systemctl reload nginx
+```
+
+If the symbolic link already exists, do not create it again; edit the existing
+site file and reload after `nginx -t` succeeds.
+
 ## Apache HTTP Server
 
 Install Apache, its TLS module, and OpenSSL:
@@ -239,6 +322,35 @@ sudo systemctl enable --now httpd
 sudo systemctl reload httpd
 ```
 
+### Debian and Ubuntu: Apache
+
+Install Apache HTTP Server, its TLS module, and OpenSSL:
+
+```sh
+sudo apt update
+sudo apt install apache2 openssl
+sudo a2enmod ssl proxy proxy_http proxy_wstunnel headers
+```
+
+Create a self-signed certificate using the Debian/Ubuntu paths from the
+[Nginx instructions](#debian-and-ubuntu-nginx). Create
+`/etc/apache2/sites-available/podhost.conf` using the Apache virtual host
+configuration above, changing the certificate directives to:
+
+```apache
+SSLCertificateFile /etc/ssl/certs/podhost.crt
+SSLCertificateKeyFile /etc/ssl/private/podhost.key
+```
+
+Enable the site and start Apache:
+
+```sh
+sudo a2ensite podhost
+sudo apache2ctl configtest
+sudo systemctl enable --now apache2
+sudo systemctl reload apache2
+```
+
 ## Firewall and SELinux
 
 If `firewalld` is active and remote clients need access, allow the proxy's
@@ -250,6 +362,17 @@ sudo firewall-cmd --permanent --add-service=http
 sudo firewall-cmd --reload
 ```
 
+On Ubuntu, if UFW is enabled, allow only the proxy ports:
+
+```sh
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+```
+
+Debian installations using UFW can use the same commands. If UFW is not
+enabled, configure the host or network firewall to expose the proxy ports and
+keep port 8080 inaccessible remotely.
+
 Do not open port 8080 to remote clients. If SELinux prevents Nginx or Apache
 from connecting to the local panel, inspect the audit log first. Enabling the
 following boolean allows web-server processes to make network connections and
@@ -258,6 +381,12 @@ reduces their confinement, so apply it only if required by the host policy:
 ```sh
 sudo setsebool -P httpd_can_network_connect 1
 ```
+
+This SELinux setting is for systems using SELinux, such as Rocky Linux.
+Debian and Ubuntu commonly use AppArmor instead; their standard Nginx and
+Apache profiles allow local proxy connections. If a custom AppArmor profile
+blocks the upstream connection, inspect the system audit log and adjust that
+profile narrowly rather than disabling AppArmor.
 
 ## Verification and Troubleshooting
 
