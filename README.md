@@ -197,6 +197,8 @@ describes bind-mount risks and recommended host settings.
 
 ## Documentation
 
+- [Reverse proxy and TLS guide](PROXY-README.md) — Caddy, Nginx, Apache, and
+  self-signed certificates.
 - [Panel guide](docs/panel.md) — roles, first sign-in, TLS proxying, and web
   security behavior.
 - [Container guide](docs/containers.md) — architecture, Compose support, mounts,
