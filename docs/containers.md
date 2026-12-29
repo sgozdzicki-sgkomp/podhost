@@ -41,6 +41,43 @@ Browser -- HTTPS/WebSocket --> panel (unprivileged podhost user)
   processes started from the terminal; `podman exec` joins the container's
   cgroup.
 
+## Account-shared storage
+
+The **Storage** page manages Podman volumes scoped to the signed-in account.
+Create a volume there, then attach it to any standalone container or Compose
+service in that account. Because each account uses rootless Podman, its shared
+volumes are isolated from volumes owned by other system accounts. Shared
+volumes have no separate storage quota; the account's available disk space
+applies.
+
+For a standalone container, select the shared volume and set its container
+target path. The read-only option prevents that container from writing to the
+mount. A volume can be mounted by multiple containers, allowing them to share
+files.
+
+For Compose, declare the volume as external and use the Storage page's name as
+the Compose key:
+
+```yaml
+services:
+  app:
+    image: example/app
+    volumes:
+      - uploads:/srv/uploads
+
+volumes:
+  uploads:
+    external: true
+```
+
+Create the `uploads` shared volume in the account's Storage page first. Only
+`external: true` is allowed for these declarations; Compose cannot configure a
+volume driver or host path. External volumes are account-owned, not
+project-owned: updating or deleting a project does not remove them. Podhost
+refuses to delete a shared volume while a registered container uses it. Stop
+and remove or update each attached container/project before deleting the
+volume.
+
 ## Files created for a customer
 
 | Path | Contents | Mode |
@@ -80,7 +117,8 @@ The pasted file is translated into Quadlet containers on one shared
 and `restart` maps to a systemd restart policy.
 
 **Supported:** `image`, `command`, `environment`, `volumes` (named volumes
-declared in the top-level `volumes:` section and project-relative bind mounts
+declared in the top-level `volumes:` section, including account-shared external
+volumes declared with only `external: true`, and project-relative bind mounts
 such as `./directory:/target[:ro|:z|:Z]`), `depends_on` (list or
 `condition: service_started`), `restart`, `working_dir`, `user`, `tty`, and
 `stdin_open`.
@@ -126,7 +164,8 @@ allowlist and blocks options including:
 
 By default, Compose options are denied unless explicitly supported. Bind mounts
 must resolve within `~/podhost/<project>/`; named volumes are managed by Podman
-in the customer's home directory.
+in the customer's home directory. Account-shared external volumes are managed
+separately through the panel's Storage page and cannot specify driver options.
 
 **Important limitation:** Path checks are not the security boundary. A customer
 could create a symlink inside a project directory that points to `/etc` (for

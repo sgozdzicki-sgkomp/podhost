@@ -100,6 +100,11 @@ type ComposeResult struct {
 	Warnings   []string
 }
 
+type composeVolume struct {
+	podmanName   string
+	sharedVolume string
+}
+
 type problems struct{ list []string }
 
 func (p *problems) add(f string, a ...any) {
@@ -252,7 +257,7 @@ func ParseCompose(project string, data []byte) (*ComposeResult, error) {
 		}
 	}
 
-	declared := map[string]bool{}
+	declared := map[string]composeVolume{}
 	if v := root["volumes"]; v != nil {
 		vm, ok := asMap(v)
 		if !ok {
@@ -263,13 +268,29 @@ func ParseCompose(project string, data []byte) (*ComposeResult, error) {
 				pr.add("volumes.%s: invalid volume name", name)
 				continue
 			}
-			if def, isNil := vm[name], vm[name] == nil; !isNil {
-				if dm, ok := asMap(def); !ok || len(dm) != 0 {
-					pr.add("volumes.%s: volume options (driver, driver_opts, external, name, etc.) are blocked because driver_opts can mount host directories", name)
+			if def := vm[name]; def != nil {
+				dm, ok := asMap(def)
+				if !ok {
+					pr.add("volumes.%s: volume options are not supported", name)
+					continue
+				}
+				if external, exists := dm["external"]; exists {
+					isExternal, ok := external.(bool)
+					if !ok || !isExternal || len(dm) != 1 {
+						pr.add("volumes.%s: only external: true is supported for shared account storage", name)
+						continue
+					}
+					declared[name] = composeVolume{
+						podmanName: sharedVolumePodmanName(name), sharedVolume: name,
+					}
+					continue
+				}
+				if len(dm) != 0 {
+					pr.add("volumes.%s: volume options (driver, driver_opts, name, etc.) are blocked because driver_opts can mount host directories", name)
 					continue
 				}
 			}
-			declared[name] = true
+			declared[name] = composeVolume{podmanName: volumeFullName(project, name)}
 			res.Volumes = append(res.Volumes, volumeFullName(project, name))
 		}
 	}
@@ -353,7 +374,7 @@ func findCycle(deps map[string][]string) string {
 	return ""
 }
 
-func parseService(project, sname string, raw any, declared map[string]bool, pr *problems) (*Container, []string, []string) {
+func parseService(project, sname string, raw any, declared map[string]composeVolume, pr *problems) (*Container, []string, []string) {
 	where := "services." + sname
 	var warns []string
 	if !serviceNameRe.MatchString(sname) {
@@ -519,7 +540,7 @@ func parseComposeEnv(v any, w string, pr *problems) map[string]string {
 	return env
 }
 
-func parseComposeMounts(project string, v any, w string, declared map[string]bool, pr *problems) []Mount {
+func parseComposeMounts(project string, v any, w string, declared map[string]composeVolume, pr *problems) []Mount {
 	list, ok := v.([]any)
 	if !ok {
 		pr.add("%s: expected a list", w)
@@ -561,11 +582,12 @@ func parseComposeMounts(project string, v any, w string, declared map[string]boo
 			}
 			m.Kind, m.Source = "bind", clean
 		default:
-			if !declared[src] {
+			volume, ok := declared[src]
+			if !ok {
 				pr.add("%s: volume %q is not declared in the volumes section (write relative paths as ./directory)", wi, src)
 				continue
 			}
-			m.Kind, m.Source = "volume", volumeFullName(project, src)
+			m.Kind, m.Source, m.SharedVolume = "volume", volume.podmanName, volume.sharedVolume
 		}
 		if err := validateDataPath(target); err != nil {
 			pr.add("%s: cel: %v", wi, err)

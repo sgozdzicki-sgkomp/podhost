@@ -35,6 +35,19 @@ Container contents are discarded when stopped; store persistent data in the dire
     <label>Persistent data path in the container (optional)
       <input name="data_path" placeholder="e.g. /usr/share/nginx/html" value="{{.Form.data_path}}">
     </label>
+    <div class="grid2">
+      <label>Shared storage (optional)
+        <select name="shared_volume">
+          <option value="">No shared storage</option>
+          {{range .SharedVolumes}}<option value="{{.Name}}" {{if eq $.Form.shared_volume .Name}}selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </label>
+      <label>Mount path in the container
+        <input name="shared_target" placeholder="e.g. /var/www/uploads" value="{{.Form.shared_target}}">
+      </label>
+    </div>
+    <label class="check"><input type="checkbox" name="shared_read_only" {{if .Form.shared_read_only}}checked{{end}}> Mount shared storage read-only</label>
+    <p class="muted">Create or remove shared volumes on the <a href="/storage">Storage page</a>. A shared volume can be mounted by multiple containers on this account.</p>
     <label>Command (optional; replaces the image's default command)
       <input name="command" placeholder="e.g. sleep infinity" value="{{.Form.command}}" spellcheck="false" autocapitalize="none">
     </label>

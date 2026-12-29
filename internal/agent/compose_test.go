@@ -111,7 +111,7 @@ func TestParseComposeRejectsDangerousOptions(t *testing.T) {
 		{"long syntax", svc("    volumes:\n      - type: bind\n        source: /etc\n        target: /x\n"), "long syntax"},
 		{"rbind option", svc("    volumes: ['./a:/y:rbind']\n"), "not supported"},
 		{"driver_opts", svc("    volumes: ['d:/y']\n") + "volumes:\n  d:\n    driver: local\n    driver_opts: {type: none, o: bind, device: /etc}\n", "driver_opts"},
-		{"external", svc("    volumes: ['d:/y']\n") + "volumes:\n  d:\n    external: true\n", "volume options"},
+		{"external volume options", svc("    volumes: ['d:/y']\n") + "volumes:\n  d:\n    external: true\n    name: outside\n", "only external: true"},
 		{"ports", svc("    ports: ['8080:80']\n"), "port publishing"},
 		{"build", svc("    build: .\n"), "build"},
 		{"env_file", svc("    env_file: .env\n"), "env_file"},
@@ -257,6 +257,24 @@ services:
 	}
 	if _, err := ParseCompose("proj", []byte(many.String())); !errors.Is(err, ErrInvalid) {
 		t.Errorf("too many services: %v", err)
+	}
+}
+
+func TestParseComposeAccountSharedVolume(t *testing.T) {
+	data := []byte("services:\n  web:\n    image: nginx\n    volumes: ['shared-data:/srv/data']\nvolumes:\n  shared-data:\n    external: true\n")
+	res, err := ParseCompose("site", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Volumes) != 0 {
+		t.Fatalf("external account storage must not be project-owned: %v", res.Volumes)
+	}
+	if len(res.Containers) != 1 || len(res.Containers[0].Mounts) != 1 {
+		t.Fatalf("expected one shared mount: %+v", res.Containers)
+	}
+	mount := res.Containers[0].Mounts[0]
+	if mount.Kind != "volume" || mount.Source != "podhost-shared_shared-data" || mount.SharedVolume != "shared-data" || mount.Target != "/srv/data" {
+		t.Fatalf("unexpected shared mount: %+v", mount)
 	}
 }
 

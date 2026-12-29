@@ -168,6 +168,9 @@ func (m *Manager) CreateProject(ctx context.Context, account string, req CreateP
 	if err != nil {
 		return nil, err
 	}
+	if err := m.validateSharedVolumeMounts(ctx, acc, res.Containers); err != nil {
+		return nil, err
+	}
 	if findProject(ps, req.Name) >= 0 {
 		return nil, conflictf("project %q already exists", req.Name)
 	}
@@ -241,6 +244,9 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 	defer m.lockAccount(account)()
 	acc, all, ps, err := m.loadProjectState(account)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.validateSharedVolumeMounts(ctx, acc, res.Containers); err != nil {
 		return nil, err
 	}
 	pi := findProject(ps, name)

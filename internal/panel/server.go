@@ -66,7 +66,7 @@ func NewServer(cfg Config, a Agent) (*Server, error) {
 		"cmdText":    commandText,
 		"date":       func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") },
 	}
-	for _, p := range []string{"login", "accounts", "account", "me", "error", "containers", "container", "shell", "projects", "project"} {
+	for _, p := range []string{"login", "accounts", "account", "me", "error", "containers", "container", "shell", "projects", "project", "storage"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/base.html", "templates/compose_help.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -124,6 +124,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /containers/{name}/delete", s.authed(agent.RoleCustomer, s.containerDelete))
 	mux.HandleFunc("GET /containers/{name}/shell", s.authed(agent.RoleCustomer, s.shellPage))
 	mux.HandleFunc("GET /containers/{name}/shell/ws", s.authed(agent.RoleCustomer, s.shellWS))
+
+	mux.HandleFunc("GET /storage", s.authed(agent.RoleCustomer, s.storagePage))
+	mux.HandleFunc("POST /storage", s.authed(agent.RoleCustomer, s.storageCreate))
+	mux.HandleFunc("POST /storage/{name}/delete", s.authed(agent.RoleCustomer, s.storageDelete))
 
 	mux.HandleFunc("GET /projects", s.authed(agent.RoleCustomer, s.projectsPage))
 	mux.HandleFunc("POST /projects", s.authed(agent.RoleCustomer, s.projectCreate))
@@ -248,13 +252,14 @@ type pageData struct {
 	Account  *agent.Account
 	Username string // Username field value after a failed sign-in.
 
-	Projects   []agent.ProjectInfo
-	Project    *agent.ProjectInfo
-	Containers []agent.ContainerInfo
-	Container  *agent.ContainerInfo
-	Logs       *agent.ContainerLogs
-	Refresh    bool              // Refresh the page while a container is starting or stopping.
-	Form       map[string]string // Form values to retain after validation errors.
+	Projects      []agent.ProjectInfo
+	Project       *agent.ProjectInfo
+	Containers    []agent.ContainerInfo
+	Container     *agent.ContainerInfo
+	SharedVolumes []agent.SharedVolume
+	Logs          *agent.ContainerLogs
+	Refresh       bool              // Refresh the page while a container is starting or stopping.
+	Form          map[string]string // Form values to retain after validation errors.
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, page string, sess *Session, d pageData) {

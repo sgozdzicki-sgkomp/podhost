@@ -86,9 +86,13 @@ func parseEnv(text string) (map[string]string, error) {
 
 func (s *Server) containersPage(w http.ResponseWriter, r *http.Request, sess *Session) {
 	list, err := s.agent.ListContainers(r.Context(), sess.User)
-	d := pageData{Title: "Containers", Containers: list, Form: map[string]string{"start": "on"}}
+	volumes, volumeErr := s.agent.ListSharedVolumes(r.Context(), sess.User)
+	d := pageData{Title: "Containers", Containers: list, SharedVolumes: volumes, Form: map[string]string{"start": "on"}}
 	if err != nil {
 		d.Flash = &flash{Kind: "err", Text: userMessage(err)}
+	}
+	if volumeErr != nil {
+		d.Flash = &flash{Kind: "err", Text: userMessage(volumeErr)}
 	}
 	for _, c := range list {
 		if c.State == "activating" || c.State == "deactivating" {
@@ -100,11 +104,13 @@ func (s *Server) containersPage(w http.ResponseWriter, r *http.Request, sess *Se
 
 func (s *Server) containerCreate(w http.ResponseWriter, r *http.Request, sess *Session) {
 	form := map[string]string{
-		"name":      strings.TrimSpace(r.PostFormValue("name")),
-		"image":     strings.TrimSpace(r.PostFormValue("image")),
-		"env":       r.PostFormValue("env"),
-		"data_path": strings.TrimSpace(r.PostFormValue("data_path")),
-		"command":   r.PostFormValue("command"),
+		"name":          strings.TrimSpace(r.PostFormValue("name")),
+		"image":         strings.TrimSpace(r.PostFormValue("image")),
+		"env":           r.PostFormValue("env"),
+		"data_path":     strings.TrimSpace(r.PostFormValue("data_path")),
+		"shared_volume": strings.TrimSpace(r.PostFormValue("shared_volume")),
+		"shared_target": strings.TrimSpace(r.PostFormValue("shared_target")),
+		"command":       r.PostFormValue("command"),
 	}
 	if r.PostFormValue("interactive") == "on" {
 		form["interactive"] = "on"
@@ -112,11 +118,18 @@ func (s *Server) containerCreate(w http.ResponseWriter, r *http.Request, sess *S
 	if r.PostFormValue("start") == "on" {
 		form["start"] = "on"
 	}
+	if r.PostFormValue("shared_read_only") == "on" {
+		form["shared_read_only"] = "on"
+	}
 	// On error, re-render the form with the submitted values instead of redirecting.
 	fail := func(status int, msg string) {
 		list, _ := s.agent.ListContainers(r.Context(), sess.User)
+		volumes, err := s.agent.ListSharedVolumes(r.Context(), sess.User)
+		if err != nil {
+			status, msg = http.StatusBadGateway, userMessage(err)
+		}
 		s.render(w, status, "containers", sess, pageData{
-			Title: "Containers", Containers: list, Form: form, Flash: &flash{Kind: "err", Text: msg},
+			Title: "Containers", Containers: list, SharedVolumes: volumes, Form: form, Flash: &flash{Kind: "err", Text: msg},
 		})
 	}
 	env, err := parseEnv(form["env"])
@@ -129,9 +142,19 @@ func (s *Server) containerCreate(w http.ResponseWriter, r *http.Request, sess *S
 		fail(http.StatusBadRequest, userMessage(&APIError{Status: http.StatusBadRequest, Message: err.Error()}))
 		return
 	}
+	var sharedVolumes []agent.SharedVolumeMount
+	if form["shared_volume"] != "" || form["shared_target"] != "" {
+		if form["shared_volume"] == "" || form["shared_target"] == "" {
+			fail(http.StatusBadRequest, "Select a shared volume and enter its container path.")
+			return
+		}
+		sharedVolumes = append(sharedVolumes, agent.SharedVolumeMount{
+			Name: form["shared_volume"], Target: form["shared_target"], ReadOnly: form["shared_read_only"] == "on",
+		})
+	}
 	info, err := s.agent.CreateContainer(r.Context(), sess.User, agent.CreateContainerRequest{
 		Name: form["name"], Image: form["image"], Env: env, DataPath: form["data_path"],
-		Command: command, Interactive: form["interactive"] == "on",
+		SharedVolumes: sharedVolumes, Command: command, Interactive: form["interactive"] == "on",
 		Start: form["start"] == "on",
 	})
 	if err != nil {

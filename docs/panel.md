@@ -1,9 +1,9 @@
 # Podhost web panel
 
 The panel provides system-password sign-in, account administration, resource
-limits, password changes, container and project management, logs, and a browser
-terminal. It runs as the unprivileged `podhost` system user and delegates host
-operations to `podhost-agent` over its Unix socket (see the
+limits, password changes, container and project management, account-shared
+storage, logs, and a browser terminal. It runs as the unprivileged `podhost`
+system user and delegates host operations to `podhost-agent` over its Unix socket (see the
 [agent API reference](agent-api.md)).
 
 The panel uses server-rendered `html/template` pages. Outside the terminal,

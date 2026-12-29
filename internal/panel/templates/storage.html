@@ -1,0 +1,56 @@
+{{define "content"}}
+<h1>Shared storage</h1>
+<p class="muted">Shared storage is private to your system account and can be mounted by any of your containers or Compose projects.
+It persists until you delete it. There is no separate storage quota; it uses available host disk space like other container volumes.</p>
+
+<section class="card">
+  <h2>Your shared volumes</h2>
+  {{if .SharedVolumes}}
+  <table>
+    <thead><tr><th>Name</th><th>Compose declaration</th><th>Delete</th></tr></thead>
+    <tbody>
+    {{range .SharedVolumes}}
+      <tr>
+        <td><code>{{.Name}}</code></td>
+        <td><code>volumes:</code> <code>{{.Name}}:</code> <code>external: true</code></td>
+        <td>
+          <form method="post" action="/storage/{{.Name}}/delete" autocomplete="off">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <label>Enter <code>{{.Name}}</code> to delete
+              <input name="confirm_name" required placeholder="{{.Name}}">
+            </label>
+            <button type="submit" class="btn-danger">Delete data</button>
+          </form>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No shared storage yet.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>Create shared storage</h2>
+  <form method="post" action="/storage" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Name <input name="name" pattern="[a-z][a-z0-9\-]{1,30}" value="{{.Form.name}}" placeholder="e.g. uploads" required></label>
+    <button type="submit">Create storage</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Use a volume in a Compose project</h2>
+  <p class="muted">Declare a managed volume as external, using the exact storage name. Project cleanup will not delete account shared storage.</p>
+  <pre>services:
+  web:
+    image: nginx
+    volumes:
+      - uploads:/usr/share/nginx/html/uploads
+volumes:
+  uploads:
+    external: true</pre>
+  <p class="muted">The example requires a shared volume named <code>uploads</code>. For standalone containers, select a volume on the Containers page.</p>
+</section>
+{{end}}

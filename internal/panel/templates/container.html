@@ -10,7 +10,7 @@
     {{if .Project}}<tr><th>Project</th><td><a href="/projects/{{.Project}}">{{.Project}}</a> (service <code>{{.Service}}</code>)</td></tr>{{end}}
     <tr><th>Command</th><td>{{if .Command}}<code>{{cmdText .Command}}</code>{{else}}<span class="muted">image default</span>{{end}}{{if .Interactive}} <span class="badge st-off">interactive mode</span>{{end}}</td></tr>
     <tr><th>Environment</th><td>{{range $k, $v := .Env}}<code>{{$k}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Env}}<small class="muted">(values hidden)</small>{{end}}</td></tr>
-    {{range .Mounts}}<tr><th>Wolumen</th><td><code>{{.Source}}</code> → <code>{{.Target}}</code>{{if .Options}} <small class="muted">({{.Options}})</small>{{end}}</td></tr>{{end}}
+    {{range .Mounts}}<tr><th>{{if .SharedVolume}}Shared storage{{else}}Volume{{end}}</th><td><code>{{if .SharedVolume}}{{.SharedVolume}}{{else}}{{.Source}}{{end}}</code> → <code>{{.Target}}</code>{{if .Options}} <small class="muted">({{.Options}})</small>{{end}}</td></tr>{{end}}
     <tr><th>Persistent data</th><td>{{if .DataPath}}<code>{{.DataPath}}</code>{{else}}<span class="muted">none (the filesystem is discarded when stopped)</span>{{end}}</td></tr>
     <tr><th>Created</th><td>{{date .CreatedAt}}</td></tr>
   </table>

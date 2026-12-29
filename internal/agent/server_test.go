@@ -26,6 +26,7 @@ func TestServerRoutes(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
+
 	var acc Account
 	json.Unmarshal(rec.Body.Bytes(), &acc)
 	if acc.Name != "alice" || acc.Limits.MemoryMax != "512M" {

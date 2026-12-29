@@ -24,6 +24,8 @@ sudo curl $S http://localhost/healthz
 | --- | --- | --- |
 | `GET` | `/healthz` | Health check; returns `ok`. |
 | `GET`, `POST` | `/v1/accounts/{name}/containers` | List or create a container. Create body: `{"name","image","env","data_path","command":["arg",...],"interactive","start"}`. |
+| `GET`, `POST` | `/v1/accounts/{name}/shared-volumes` | List or create account-scoped shared storage. Create body: `{"name"}`. |
+| `DELETE` | `/v1/accounts/{name}/shared-volumes/{volume}` | Delete a shared volume; deletion is rejected while a registered container uses it. |
 | `GET` | `/v1/accounts/{name}/containers/{container}` | Get container details and state. |
 | `POST` | `/v1/accounts/{name}/containers/{container}/{start\|stop\|restart}` | Start, stop, or restart a container. Start and restart are asynchronous. |
 | `DELETE` | `/v1/accounts/{name}/containers/{container}[?purge_data=true]` | Delete a container; optionally delete its data volume. |
@@ -45,6 +47,14 @@ sudo curl $S http://localhost/healthz
 Account-specific paths are available only for accounts managed by the agent.
 The panel scopes customer requests to the account in the authenticated
 session.
+
+Standalone container creation accepts an optional `shared_volumes` array with
+entries of `{"name","target","read_only"}`. The volume name must refer to
+account-scoped storage created through the shared-volumes endpoint. Compose
+projects may reference the same storage using a top-level volume declaration
+containing only `external: true`; its key must match the shared storage name.
+External shared volumes are not owned by the Compose project and are preserved
+when the project is deleted.
 
 ## Status codes
 

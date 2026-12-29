@@ -23,7 +23,7 @@ func (s *Server) projectsPage(w http.ResponseWriter, r *http.Request, sess *Sess
 
 func errStatus(err error) int {
 	var ae *APIError
-	if errors.As(err, &ae) && (ae.Status == http.StatusBadRequest || ae.Status == http.StatusConflict) {
+	if errors.As(err, &ae) && (ae.Status == http.StatusBadRequest || ae.Status == http.StatusNotFound || ae.Status == http.StatusConflict) {
 		return ae.Status
 	}
 	return http.StatusBadGateway

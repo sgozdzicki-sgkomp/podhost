@@ -26,10 +26,11 @@ import (
 //	~/.config/podhost/env/podhost-<name>.env               environment variables (0600)
 
 type Mount struct {
-	Kind    string `json:"kind"`              // "volume" | "bind"
-	Source  string `json:"source"`            // volume: full volume name; bind: relative path within the project directory
-	Target  string `json:"target"`            // Path in the container.
-	Options string `json:"options,omitempty"` // Supported subset: ro, z, Z (comma-separated).
+	Kind         string `json:"kind"`   // "volume" | "bind"
+	Source       string `json:"source"` // volume: full volume name; bind: relative path within the project directory
+	SharedVolume string `json:"shared_volume,omitempty"`
+	Target       string `json:"target"`            // Path in the container.
+	Options      string `json:"options,omitempty"` // Supported subset: ro, z, Z (comma-separated).
 }
 
 type Container struct {
@@ -59,13 +60,14 @@ type ContainerInfo struct {
 }
 
 type CreateContainerRequest struct {
-	Name        string            `json:"name"`
-	Image       string            `json:"image"`
-	Env         map[string]string `json:"env,omitempty"`
-	DataPath    string            `json:"data_path,omitempty"`
-	Command     []string          `json:"command,omitempty"`
-	Interactive bool              `json:"interactive,omitempty"`
-	Start       bool              `json:"start"`
+	Name          string              `json:"name"`
+	Image         string              `json:"image"`
+	Env           map[string]string   `json:"env,omitempty"`
+	DataPath      string              `json:"data_path,omitempty"`
+	SharedVolumes []SharedVolumeMount `json:"shared_volumes,omitempty"`
+	Command       []string            `json:"command,omitempty"`
+	Interactive   bool                `json:"interactive,omitempty"`
+	Start         bool                `json:"start"`
 }
 
 type ContainerLogs struct {
@@ -135,6 +137,34 @@ func validateContainer(req CreateContainerRequest) (Container, error) {
 			return c, err
 		}
 		c.DataPath = req.DataPath
+	}
+	if len(req.SharedVolumes) > 10 {
+		return c, invalidf("a container can mount at most 10 shared volumes")
+	}
+	targets := map[string]bool{}
+	if c.DataPath != "" {
+		targets[c.DataPath] = true
+	}
+	for _, shared := range req.SharedVolumes {
+		if err := validateSharedVolumeName(shared.Name); err != nil {
+			return c, err
+		}
+		if err := validateDataPath(shared.Target); err != nil {
+			return c, err
+		}
+		if targets[shared.Target] {
+			return c, invalidf("mount target %q is used more than once", shared.Target)
+		}
+		targets[shared.Target] = true
+		options := ""
+		if shared.ReadOnly {
+			options = "ro"
+		}
+		podmanName := sharedVolumePodmanName(shared.Name)
+		c.Mounts = append(c.Mounts, Mount{
+			Kind: "volume", Source: podmanName, SharedVolume: shared.Name,
+			Target: shared.Target, Options: options,
+		})
 	}
 	if err := validateCommand(req.Command); err != nil {
 		return c, err
@@ -497,6 +527,9 @@ func (m *Manager) CreateContainer(ctx context.Context, account string, req Creat
 	}
 	if findContainer(list, c.Name) >= 0 {
 		return nil, conflictf("container %q already exists", c.Name)
+	}
+	if err := m.validateSharedVolumeMounts(ctx, acc, []Container{c}); err != nil {
+		return nil, err
 	}
 	c.CreatedAt = m.now().UTC()
 

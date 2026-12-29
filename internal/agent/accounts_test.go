@@ -24,6 +24,7 @@ type fakeRunner struct {
 
 	units          map[string]string // Unit file (written "as the user") -> contents.
 	active         map[string]string // Service -> ActiveState.
+	volumes        map[string]bool   // Podman volume names.
 	stdins         []string          // stdin from RunAs calls (for assertions).
 	escapeBind     bool              // Simulate a bind mount resolving outside the project directory.
 	quadletRejects bool              // Simulates Quadlet rejecting a definition.
@@ -104,7 +105,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeRunner) {
 	os.MkdirAll(cfg.HomeBase, 0o755)
 	fr := &fakeRunner{
 		users: map[string]string{}, groups: map[string]string{}, passwords: map[string]string{},
-		units: map[string]string{}, active: map[string]string{},
+		units: map[string]string{}, active: map[string]string{}, volumes: map[string]bool{},
 		homeDir: cfg.HomeBase, nextUID: 10000,
 	}
 	m := NewManager(cfg, fr)
@@ -362,6 +363,34 @@ func (f *fakeRunner) RunAs(_ context.Context, c Cred, stdin string, name string,
 		}
 	case "systemctl":
 		return f.systemctlUser(args), nil
+	case "podman":
+		if len(args) >= 2 && args[0] == "volume" {
+			switch args[1] {
+			case "ls":
+				return strings.Join(sortedKeys(f.volumes), "\n"), nil
+			case "create":
+				name := args[len(args)-1]
+				if f.volumes[name] {
+					return "", &CmdError{Cmd: name, Args: args, ExitCode: 1, Stderr: "volume already exists"}
+				}
+				f.volumes[name] = true
+				return name, nil
+			case "rm":
+				names := args[2:]
+				if len(names) > 0 && names[0] == "--force" {
+					names = names[1:]
+				}
+				for _, name := range names {
+					if !f.volumes[name] {
+						return "", &CmdError{Cmd: name, Args: args, ExitCode: 1, Stderr: "no such volume"}
+					}
+				}
+				for _, name := range names {
+					delete(f.volumes, name)
+				}
+				return strings.Join(names, "\n"), nil
+			}
+		}
 	}
 	return "", nil
 }

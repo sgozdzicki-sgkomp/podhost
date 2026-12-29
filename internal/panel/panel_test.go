@@ -27,6 +27,7 @@ type fakeAgent struct {
 
 	projects   map[string]*agent.ProjectInfo   // "account/name"
 	containers map[string]*agent.ContainerInfo // "account/name"
+	volumes    map[string]bool                 // "account/name"
 	logs       agent.ContainerLogs
 	dial       func(account, name string, cols, rows int) (*websocket.Conn, error)
 }
@@ -36,6 +37,7 @@ func newFakeAgent() *fakeAgent {
 		accounts:   map[string]*agent.Account{},
 		containers: map[string]*agent.ContainerInfo{},
 		projects:   map[string]*agent.ProjectInfo{},
+		volumes:    map[string]bool{},
 		users: map[string][2]string{
 			"moon":  {"admin-haslo-123", agent.RoleAdmin},
 			"alice": {"alice-haslo-123", agent.RoleCustomer},
@@ -117,6 +119,38 @@ func (f *fakeAgent) SetPassword(_ context.Context, n, p string) error {
 func (f *fakeAgent) Delete(_ context.Context, n string, purge bool) error {
 	f.rec("delete " + n + " purge=" + map[bool]string{true: "yes", false: "no"}[purge])
 	delete(f.accounts, n)
+	return nil
+}
+
+func (f *fakeAgent) ListSharedVolumes(_ context.Context, account string) ([]agent.SharedVolume, error) {
+	f.rec("list-shared-volumes " + account)
+	var out []agent.SharedVolume
+	prefix := account + "/"
+	for key := range f.volumes {
+		if strings.HasPrefix(key, prefix) {
+			out = append(out, agent.SharedVolume{Name: strings.TrimPrefix(key, prefix)})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAgent) CreateSharedVolume(_ context.Context, account string, req agent.CreateSharedVolumeRequest) (*agent.SharedVolume, error) {
+	f.rec("create-shared-volume " + account + " " + req.Name)
+	key := account + "/" + req.Name
+	if f.volumes[key] {
+		return nil, &APIError{Status: 409, Message: "conflict: shared storage already exists"}
+	}
+	f.volumes[key] = true
+	return &agent.SharedVolume{Name: req.Name}, nil
+}
+
+func (f *fakeAgent) DeleteSharedVolume(_ context.Context, account, name string) error {
+	f.rec("delete-shared-volume " + account + " " + name)
+	key := account + "/" + name
+	if !f.volumes[key] {
+		return &APIError{Status: 404, Message: "not found: shared storage"}
+	}
+	delete(f.volumes, key)
 	return nil
 }
 
@@ -502,14 +536,32 @@ func (f *fakeAgent) GetContainer(_ context.Context, account, name string) (*agen
 }
 
 func (f *fakeAgent) CreateContainer(_ context.Context, account string, r agent.CreateContainerRequest) (*agent.ContainerInfo, error) {
-	f.rec(fmt.Sprintf("create-container %s %s image=%s start=%v env=%v path=%s cmd=%q interactive=%v", account, r.Name, r.Image, r.Start, r.Env, r.DataPath, r.Command, r.Interactive))
+	call := fmt.Sprintf("create-container %s %s image=%s start=%v env=%v path=%s cmd=%q interactive=%v", account, r.Name, r.Image, r.Start, r.Env, r.DataPath, r.Command, r.Interactive)
+	if len(r.SharedVolumes) > 0 {
+		call += fmt.Sprintf(" shared=%v", r.SharedVolumes)
+	}
+	f.rec(call)
+	for _, shared := range r.SharedVolumes {
+		f.rec(fmt.Sprintf("mount-shared-volume %s %s %s %s read-only=%t", account, r.Name, shared.Name, shared.Target, shared.ReadOnly))
+	}
 	if r.Name == "dup" {
 		return nil, &APIError{Status: 409, Message: fmt.Sprintf("conflict: container %q already exists", r.Name)}
 	}
 	if strings.Contains(r.Image, "bad") {
 		return nil, &APIError{Status: 400, Message: "invalid request: image name invalid"}
 	}
-	c := &agent.ContainerInfo{Container: agent.Container{Name: r.Name, Image: "docker.io/library/" + r.Image, Env: r.Env, DataPath: r.DataPath, CreatedAt: time.Now()}, State: "inactive"}
+	container := agent.Container{Name: r.Name, Image: "docker.io/library/" + r.Image, Env: r.Env, DataPath: r.DataPath, CreatedAt: time.Now()}
+	for _, shared := range r.SharedVolumes {
+		options := ""
+		if shared.ReadOnly {
+			options = "ro"
+		}
+		container.Mounts = append(container.Mounts, agent.Mount{
+			Kind: "volume", Source: "podhost-shared_" + shared.Name, SharedVolume: shared.Name,
+			Target: shared.Target, Options: options,
+		})
+	}
+	c := &agent.ContainerInfo{Container: container, State: "inactive"}
 	f.containers[account+"/"+r.Name] = c
 	return c, nil
 }

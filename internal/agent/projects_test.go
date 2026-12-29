@@ -38,6 +38,7 @@ func TestCreateProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(p.Containers) != 2 || p.Containers[0].State != "active" || p.Name != "site" {
 		t.Fatalf("%+v", p)
 	}

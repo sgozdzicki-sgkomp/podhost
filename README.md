@@ -202,7 +202,8 @@ describes bind-mount risks and recommended host settings.
 - [Panel guide](docs/panel.md) — roles, first sign-in, TLS proxying, and web
   security behavior.
 - [Container guide](docs/containers.md) — architecture, Compose support, mounts,
-  terminal lifecycle, host requirements, testing, and troubleshooting.
+  account-shared storage, terminal lifecycle, host requirements, testing, and
+  troubleshooting.
 - [Agent API reference](docs/agent-api.md) — Unix socket API, endpoint payloads,
   account operations, authentication behavior, audit logging, and limitations.
 - [Third-party components](THIRD_PARTY.md) — bundled and linked dependencies.

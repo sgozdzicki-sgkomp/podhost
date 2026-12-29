@@ -63,6 +63,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/accounts/{name}/containers/{c}/logs", s.containerLogs)
 	mux.HandleFunc("GET /v1/accounts/{name}/containers/{c}/shell", s.shell)
 
+	mux.HandleFunc("GET /v1/accounts/{name}/shared-volumes", s.listSharedVolumes)
+	mux.HandleFunc("POST /v1/accounts/{name}/shared-volumes", s.createSharedVolume)
+	mux.HandleFunc("DELETE /v1/accounts/{name}/shared-volumes/{v}", s.deleteSharedVolume)
+
 	mux.HandleFunc("GET /v1/accounts/{name}/projects", s.listProjects)
 	mux.HandleFunc("POST /v1/accounts/{name}/projects", s.createProject)
 	mux.HandleFunc("GET /v1/accounts/{name}/projects/{p}", s.getProject)

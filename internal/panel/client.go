@@ -31,6 +31,10 @@ type Agent interface {
 	SetPassword(ctx context.Context, name, password string) error
 	Delete(ctx context.Context, name string, purge bool) error
 
+	ListSharedVolumes(ctx context.Context, account string) ([]agent.SharedVolume, error)
+	CreateSharedVolume(ctx context.Context, account string, req agent.CreateSharedVolumeRequest) (*agent.SharedVolume, error)
+	DeleteSharedVolume(ctx context.Context, account, name string) error
+
 	ListContainers(ctx context.Context, account string) ([]agent.ContainerInfo, error)
 	GetContainer(ctx context.Context, account, name string) (*agent.ContainerInfo, error)
 	CreateContainer(ctx context.Context, account string, req agent.CreateContainerRequest) (*agent.ContainerInfo, error)
@@ -174,6 +178,26 @@ func (c *Client) Delete(ctx context.Context, name string, purge bool) error {
 	if purge {
 		p += "?purge=true"
 	}
+	return c.do(ctx, "DELETE", p, nil, nil)
+}
+
+func (c *Client) ListSharedVolumes(ctx context.Context, account string) ([]agent.SharedVolume, error) {
+	var out []agent.SharedVolume
+	p := "/v1/accounts/" + url.PathEscape(account) + "/shared-volumes"
+	return out, c.do(ctx, "GET", p, nil, &out)
+}
+
+func (c *Client) CreateSharedVolume(ctx context.Context, account string, req agent.CreateSharedVolumeRequest) (*agent.SharedVolume, error) {
+	var out agent.SharedVolume
+	p := "/v1/accounts/" + url.PathEscape(account) + "/shared-volumes"
+	if err := c.do(ctx, "POST", p, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteSharedVolume(ctx context.Context, account, name string) error {
+	p := "/v1/accounts/" + url.PathEscape(account) + "/shared-volumes/" + url.PathEscape(name)
 	return c.do(ctx, "DELETE", p, nil, nil)
 }
 

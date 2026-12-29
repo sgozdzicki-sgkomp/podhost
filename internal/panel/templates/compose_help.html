@@ -2,7 +2,7 @@
 <details class="help">
   <summary>Supported and blocked options</summary>
   <p><b>Supported:</b> <code>image</code>, <code>command</code>, <code>environment</code>, <code>volumes</code> (named volumes declared in the <code>volumes:</code>
-  section and project directories such as <code>./directory:/target[:ro]</code>), <code>depends_on</code>, <code>restart</code>, <code>working_dir</code>, <code>user</code>,
+  section, account-shared volumes declared with only <code>external: true</code>, and project directories such as <code>./directory:/target[:ro]</code>), <code>depends_on</code>, <code>restart</code>, <code>working_dir</code>, <code>user</code>,
   <code>tty</code>, <code>stdin_open</code>. Escape <code>$</code> as <code>$$</code>; <code>${VARIABLE}</code> interpolation is not supported.</p>
   <p><b>Blocked for security reasons:</b> host paths in <code>volumes</code> (e.g. <code>/etc:/x</code>), <code>privileged</code>, <code>network_mode</code>,
   <code>pid</code>, <code>ipc</code>, <code>cap_add</code>, <code>devices</code>, <code>security_opt</code>, <code>sysctls</code>, and volume <code>driver_opts</code>.
