@@ -122,6 +122,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /containers/{name}/stop", s.authed(agent.RoleCustomer, s.containerAction("stop", "Container stopped.")))
 	mux.HandleFunc("POST /containers/{name}/restart", s.authed(agent.RoleCustomer, s.containerAction("restart", "Restarting container…")))
 	mux.HandleFunc("POST /containers/{name}/delete", s.authed(agent.RoleCustomer, s.containerDelete))
+	mux.HandleFunc("POST /containers/{name}/public", s.authed(agent.RoleCustomer, s.containerPublic))
+	mux.HandleFunc("POST /containers/{name}/public/delete", s.authed(agent.RoleCustomer, s.containerPublicDelete))
 	mux.HandleFunc("GET /containers/{name}/shell", s.authed(agent.RoleCustomer, s.shellPage))
 	mux.HandleFunc("GET /containers/{name}/shell/ws", s.authed(agent.RoleCustomer, s.shellWS))
 

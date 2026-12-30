@@ -191,6 +191,37 @@ func (s *Server) containerPage(w http.ResponseWriter, r *http.Request, sess *Ses
 	})
 }
 
+func (s *Server) containerPublic(w http.ResponseWriter, r *http.Request, sess *Session) {
+	name := r.PathValue("name")
+	port, err := strconv.ParseUint(strings.TrimSpace(r.PostFormValue("container_port")), 10, 16)
+	if err != nil || port == 0 {
+		sess.setFlash("err", "Enter a valid container port between 1 and 65535.")
+		http.Redirect(w, r, "/containers/"+url.PathEscape(name), http.StatusSeeOther)
+		return
+	}
+	info, err := s.agent.SetPublicAccess(r.Context(), sess.User, name, agent.SetPublicAccessRequest{ContainerPort: uint16(port)})
+	if err != nil {
+		sess.setFlash("err", userMessage(err))
+	} else {
+		if info.Public == nil {
+			sess.setFlash("err", "Public access could not be configured.")
+		} else {
+			sess.setFlash("ok", "Public access enabled at "+info.Public.Scheme+"://"+info.Public.Hostname)
+		}
+	}
+	http.Redirect(w, r, "/containers/"+url.PathEscape(name), http.StatusSeeOther)
+}
+
+func (s *Server) containerPublicDelete(w http.ResponseWriter, r *http.Request, sess *Session) {
+	name := r.PathValue("name")
+	if err := s.agent.RemovePublicAccess(r.Context(), sess.User, name); err != nil {
+		sess.setFlash("err", userMessage(err))
+	} else {
+		sess.setFlash("ok", "Public access removed.")
+	}
+	http.Redirect(w, r, "/containers/"+url.PathEscape(name), http.StatusSeeOther)
+}
+
 func (s *Server) containerAction(action, okMsg string) handlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, sess *Session) {
 		name := r.PathValue("name")

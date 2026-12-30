@@ -41,6 +41,32 @@ Browser -- HTTPS/WebSocket --> panel (unprivileged podhost user)
   processes started from the terminal; `podman exec` joins the container's
   cgroup.
 
+## Public application access
+
+When an administrator configures ingress, a customer can enable public access
+from a container's detail page. The customer selects the HTTP port that the
+application listens on inside the container; Podhost assigns the host-side
+backend port automatically. Host ports are allocated from the administrator's
+configured pool, are limited per account, and are bound only to `127.0.0.1`.
+Customers cannot select host ports, and the container is not directly reachable
+from the network.
+
+The assigned hostname is
+`<container>-u<account-UID>.<application-domain>`. The administrator must
+configure a wildcard DNS record for `*.<application-domain>` to resolve to the
+server. The reverse proxy accepts public traffic on ports 80/443 and routes it
+to the private backend. Caddy can obtain certificates automatically when DNS
+and firewall requirements are met. Nginx and Apache can use a manually supplied
+or self-signed wildcard certificate; HTTP-only mode is available for private
+or test environments and is not encrypted.
+
+Only HTTP applications are supported; arbitrary TCP/UDP forwarding is not.
+The default pool is ports 20000–29999 with up to 10 public endpoints per
+account. Administrators can expand the pool and per-account limit in
+`/etc/podhost/agent.env`, then restart `podhost-agent`. Port allocation is
+global to prevent collisions, with per-account limits preventing one account
+from monopolizing the pool.
+
 ## Account-shared storage
 
 The **Storage** page manages Podman volumes scoped to the signed-in account.
@@ -126,7 +152,8 @@ such as `./directory:/target[:ro|:z|:Z]`), `depends_on` (list or
 **Ignored with a warning:** `container_name`, `expose`, `labels`, `platform`,
 `pull_policy`, `version`, `name`, and `x-*` extension keys.
 
-**Not supported:** `ports`, `build`, `env_file`, `entrypoint`, `healthcheck`,
+**Not supported:** Compose `ports` mappings (enable public HTTP access from the
+service's container page instead), `build`, `env_file`, `entrypoint`, `healthcheck`,
 `networks`, `deploy`, `links`, `tmpfs`, `secrets`, `configs`, variable
 interpolation (`${X}`; write `$$` for a literal `$`), YAML anchors, and YAML
 aliases. Validation collects and reports multiple errors at once. The parser
@@ -218,8 +245,9 @@ running container, including project containers.
 
 - The container filesystem is ephemeral: Quadlet starts containers with
   `--rm --replace`. Persist data using the data-path option or Compose volumes.
-- Container ports are not published and domains are not routed to workloads.
-  External exposure belongs to a separate edge layer.
+- Containers are not exposed directly. Public HTTP ingress requires the
+  administrator-installed reverse proxy and a configured application domain;
+  arbitrary TCP/UDP port forwarding is not supported.
 - A stop is not persistent across a system reboot; the service is configured
   with `WantedBy=default.target`.
 - Individual containers cannot be edited in place; delete and recreate them.

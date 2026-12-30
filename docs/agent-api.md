@@ -24,6 +24,7 @@ sudo curl $S http://localhost/healthz
 | --- | --- | --- |
 | `GET` | `/healthz` | Health check; returns `ok`. |
 | `GET`, `POST` | `/v1/accounts/{name}/containers` | List or create a container. Create body: `{"name","image","env","data_path","command":["arg",...],"interactive","start"}`. |
+| `PUT`, `DELETE` | `/v1/accounts/{name}/containers/{container}/public` | Enable or remove public HTTP access. PUT body: `{"container_port":80}`; the agent allocates the loopback-only host port and hostname. |
 | `GET`, `POST` | `/v1/accounts/{name}/shared-volumes` | List or create account-scoped shared storage. Create body: `{"name"}`. |
 | `DELETE` | `/v1/accounts/{name}/shared-volumes/{volume}` | Delete a shared volume; deletion is rejected while a registered container uses it. |
 | `GET` | `/v1/accounts/{name}/containers/{container}` | Get container details and state. |
@@ -47,6 +48,11 @@ sudo curl $S http://localhost/healthz
 Account-specific paths are available only for accounts managed by the agent.
 The panel scopes customer requests to the account in the authenticated
 session.
+
+Public access requires an administrator-configured reverse proxy and application
+domain. Each application receives a subdomain derived from its container name
+and account UID. Only HTTP services are supported; the selected container port
+is private to the host proxy.
 
 Standalone container creation accepts an optional `shared_volumes` array with
 entries of `{"name","target","read_only"}`. The volume name must refer to

@@ -16,13 +16,15 @@ AlmaLinux 9 or later. Quadlet requires Podman 4.4 or later.
   cgroups.
 - Rootless Podman containers and projects from a validated subset of Docker
   Compose YAML, including named volumes and project-local bind mounts.
+- Optional public HTTP(S) ingress through an administrator-selected host
+  reverse proxy, with automatically assigned loopback-only backend ports.
 - Container and service logs, lifecycle controls, and an in-browser terminal.
 - A narrow allowlist for operations and Compose features, with customer
   ownership enforced by the agent.
 
-Podhost does not publish container ports or route public domains to containers.
-Use a separate edge proxy or networking layer if external access is required.
-See [Known limitations](docs/containers.md#current-limitations).
+Containers are not exposed directly to the network. When ingress is configured,
+the host reverse proxy accepts traffic on ports 80/443 and forwards it to
+automatically assigned backend ports bound only to `127.0.0.1`.
 
 ## Architecture
 
@@ -67,8 +69,9 @@ On the target host:
 - `dbus-user-session` on Debian/Ubuntu.
 - PAM utilities providing `unix_chkpwd` on Debian/Ubuntu (included through the
   package dependency).
-- A local reverse proxy with TLS for remote browser access. Caddy is recommended
-  but not required.
+- A reverse proxy is optional for private panel access. The interactive
+  installer can install Caddy, Nginx, or Apache alongside Podhost and configure
+  ingress; Caddy is recommended for automatic public HTTPS.
 
 The package declares runtime dependencies; install it using the distribution's
 package manager to resolve them. LDAP/sssd accounts can be adopted and limited,
@@ -198,7 +201,7 @@ describes bind-mount risks and recommended host settings.
 ## Documentation
 
 - [Reverse proxy and TLS guide](PROXY-README.md) — Caddy, Nginx, Apache, and
-  self-signed certificates.
+  self-signed certificates, interactive installation, and application ingress.
 - [Panel guide](docs/panel.md) — roles, first sign-in, TLS proxying, and web
   security behavior.
 - [Container guide](docs/containers.md) — architecture, Compose support, mounts,
@@ -214,6 +217,8 @@ The deb/rpm packages install:
 
 - `/usr/bin/podhost-panel`
 - `/usr/libexec/podhost/podhost-agent`
+- `/usr/libexec/podhost/proxy-setup`
+- `/usr/share/doc/podhost/install-podhost.sh`
 - systemd units under `/usr/lib/systemd/system/`
 - configuration under `/etc/podhost/`
 - the panel working directory at `/var/lib/podhost`

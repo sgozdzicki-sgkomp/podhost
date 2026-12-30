@@ -20,9 +20,6 @@ description: |
 
 depends:
   - systemd
-recommends:
-  - caddy
-
 overrides:
   deb:
     depends:
@@ -45,6 +42,12 @@ contents:
     file_info: { mode: 0755 }
   - src: dist/stage/podhost-agent
     dst: /usr/libexec/podhost/podhost-agent
+    file_info: { mode: 0755 }
+  - src: packaging/scripts/proxy-setup.sh
+    dst: /usr/libexec/podhost/proxy-setup
+    file_info: { mode: 0755 }
+  - src: scripts/install-podhost.sh
+    dst: /usr/share/doc/podhost/install-podhost.sh
     file_info: { mode: 0755 }
 
   - src: packaging/systemd/podhost-agent.service

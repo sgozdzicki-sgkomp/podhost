@@ -535,6 +535,24 @@ func (f *fakeAgent) GetContainer(_ context.Context, account, name string) (*agen
 	return nil, &APIError{Status: 404, Message: "not found: container \"" + name + "\""}
 }
 
+func (f *fakeAgent) SetPublicAccess(_ context.Context, account, name string, req agent.SetPublicAccessRequest) (*agent.ContainerInfo, error) {
+	f.rec(fmt.Sprintf("public-access %s %s port=%d", account, name, req.ContainerPort))
+	c, ok := f.containers[account+"/"+name]
+	if !ok {
+		return nil, &APIError{Status: 404, Message: "not found"}
+	}
+	c.Public = &agent.PublicAccess{Hostname: name + "-u10000.apps.example.test", HostPort: 20000, ContainerPort: req.ContainerPort, Scheme: "https"}
+	return c, nil
+}
+
+func (f *fakeAgent) RemovePublicAccess(_ context.Context, account, name string) error {
+	f.rec("remove-public-access " + account + " " + name)
+	if c, ok := f.containers[account+"/"+name]; ok {
+		c.Public = nil
+	}
+	return nil
+}
+
 func (f *fakeAgent) CreateContainer(_ context.Context, account string, r agent.CreateContainerRequest) (*agent.ContainerInfo, error) {
 	call := fmt.Sprintf("create-container %s %s image=%s start=%v env=%v path=%s cmd=%q interactive=%v", account, r.Name, r.Image, r.Start, r.Env, r.DataPath, r.Command, r.Interactive)
 	if len(r.SharedVolumes) > 0 {

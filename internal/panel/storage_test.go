@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/sgozdzicki-sgkomp/podhost/internal/agent"
 )
 
 func TestSharedStorageManagement(t *testing.T) {
@@ -71,5 +73,26 @@ func TestStandaloneContainerSharedMountRequiresVolumeAndTarget(t *testing.T) {
 	}
 	if e.a.called("create-container alice web2") {
 		t.Fatal("invalid shared mount reached the agent")
+	}
+}
+
+func TestCustomerCanEnableAndDisablePublicAccess(t *testing.T) {
+	e, c, tok := customerEnv(t)
+	e.a.containers["alice/web"] = &agent.ContainerInfo{
+		Container: agent.Container{Name: "web", Image: "docker.io/library/nginx"},
+	}
+	rec := e.do("POST", "/containers/web/public", c, url.Values{
+		"csrf": {tok}, "container_port": {"8080"},
+	})
+	if rec.Code != http.StatusSeeOther || !e.a.called("public-access alice web port=8080") {
+		t.Fatalf("enable public access: %d %v", rec.Code, e.a.calls)
+	}
+	page := e.do("GET", "/containers/web", c, nil).Body.String()
+	if !strings.Contains(page, "web-u10000.apps.example.test") {
+		t.Fatalf("public URL was not shown:\n%s", page)
+	}
+	rec = e.do("POST", "/containers/web/public/delete", c, url.Values{"csrf": {tok}})
+	if rec.Code != http.StatusSeeOther || !e.a.called("remove-public-access alice web") {
+		t.Fatalf("disable public access: %d %v", rec.Code, e.a.calls)
 	}
 }

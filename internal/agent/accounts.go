@@ -65,6 +65,7 @@ type Manager struct {
 	containers containerStore
 	projects   projectStore
 	cLocks     sync.Map // account -> *sync.Mutex (container operations)
+	exposureMu sync.Mutex
 	shellMu    sync.Mutex
 	shells     map[string]int // account -> number of open terminals
 
@@ -355,10 +356,12 @@ func (m *Manager) List() ([]*Account, error) { return m.store.list() }
 
 // Delete disables an account. For local accounts, it deletes the user (and the
 // home directory only when purge=true); external accounts are only detached.
-func (m *Manager) Delete(ctx context.Context, name string, purge bool) error {
+func (m *Manager) Delete(ctx context.Context, name string, purge bool) (retErr error) {
 	if err := validateName(name); err != nil {
 		return err
 	}
+	m.exposureMu.Lock()
+	defer m.exposureMu.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	acc, err := m.store.get(name)
@@ -367,6 +370,26 @@ func (m *Manager) Delete(ctx context.Context, name string, purge bool) error {
 	}
 	if purge && acc.Source != SourceLocal {
 		return invalidf("purge is allowed only for local accounts created by the agent")
+	}
+	containers, err := m.containers.load(name)
+	if err != nil {
+		return err
+	}
+	for _, c := range containers {
+		if c.Public == nil {
+			continue
+		}
+		if err := m.syncProxyRoutesFor(ctx, name, nil); err != nil {
+			return err
+		}
+		defer func() {
+			if retErr != nil {
+				if restoreErr := m.syncProxyRoutes(ctx); restoreErr != nil {
+					retErr = fmt.Errorf("%w (restoring reverse proxy routes: %v)", retErr, restoreErr)
+				}
+			}
+		}()
+		break
 	}
 	if err := m.teardown(ctx, name, acc.UID, acc.Source, purge); err != nil {
 		return err

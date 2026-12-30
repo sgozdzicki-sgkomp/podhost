@@ -16,7 +16,7 @@ case "$VERSION" in
   *) VERSION="0.0.0+$VERSION" ;;
 esac
 export VERSION
-echo ">> wersja paczek: $VERSION"
+echo ">> package version: $VERSION"
 
 if [ -z "${SKIP_TESTS:-}" ]; then
   echo ">> go vet + go test"
@@ -25,6 +25,7 @@ if [ -z "${SKIP_TESTS:-}" ]; then
 fi
 
 rm -rf dist && mkdir -p dist
+install -m 0755 scripts/install-podhost.sh dist/install-podhost.sh
 
 for arch in $ARCHES; do
   echo ">> build linux/$arch"
@@ -48,5 +49,5 @@ done
 rm -rf dist/stage
 ( cd dist && sha256sum -- *.deb *.rpm 2>/dev/null > SHA256SUMS || true )
 
-echo ">> gotowe:"
+echo ">> packages ready:"
 ls -1 dist/*.deb dist/*.rpm 2>/dev/null || true

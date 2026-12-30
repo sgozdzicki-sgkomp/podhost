@@ -30,6 +30,28 @@ func (s *Server) getContainer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, c)
 }
 
+func (s *Server) setPublicAccess(w http.ResponseWriter, r *http.Request) {
+	var req SetPublicAccessRequest
+	if err := decode(w, r, &req, false); err != nil {
+		s.fail(w, err)
+		return
+	}
+	c, err := s.mgr.SetPublicAccess(detached(r), r.PathValue("name"), r.PathValue("c"), req)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (s *Server) removePublicAccess(w http.ResponseWriter, r *http.Request) {
+	if err := s.mgr.RemovePublicAccess(detached(r), r.PathValue("name"), r.PathValue("c")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) createContainer(w http.ResponseWriter, r *http.Request) {
 	var req CreateContainerRequest
 	if err := decode(w, r, &req, false); err != nil {

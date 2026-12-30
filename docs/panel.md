@@ -128,5 +128,6 @@ Sessions are held in memory, so restarting the panel signs out all users.
 - LDAP/sssd accounts can be adopted and limited, but cannot sign in to the panel
   because the current password checker uses `unix_chkpwd` and does not
   authenticate against sssd. See [agent limitations](agent-api.md#known-limitations).
-- The panel does not publish container ports or route domains to customer
-  workloads. That requires a separate edge/networking layer.
+- The panel itself does not listen on public application ports. When an
+  administrator configures a supported reverse proxy, it manages HTTP routes
+  to customer workloads through loopback-only backend ports.

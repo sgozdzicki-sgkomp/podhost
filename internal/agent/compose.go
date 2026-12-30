@@ -63,7 +63,7 @@ var securityKeys = map[string]string{
 
 // unsupportedKeys lists safe features that are not supported yet.
 var unsupportedKeys = map[string]string{
-	"ports":       "port publishing is not available yet (remove this section; project services can reach each other by name)",
+	"ports":       "Compose port publishing is not supported; enable public HTTP access from the service container page instead",
 	"build":       "building images is not supported (use a prebuilt image with image)",
 	"env_file":    "use the environment section instead",
 	"entrypoint":  "overriding entrypoint is not supported (use command instead)",
@@ -88,7 +88,7 @@ var unsupportedKeys = map[string]string{
 // ignoredKeys lists harmless fields that are ignored with a warning.
 var ignoredKeys = map[string]string{
 	"container_name": "container names are assigned by the panel",
-	"expose":         "ports are not published",
+	"expose":         "ports are not published automatically; enable public HTTP access from the service container page instead",
 	"labels":         "labels are not applied",
 	"platform":       "the platform is selected automatically",
 	"pull_policy":    "the image is pulled when it is missing",

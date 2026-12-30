@@ -41,6 +41,7 @@ type Container struct {
 	Command     []string          `json:"command,omitempty"`     // Arguments after the image name (replace the image's CMD).
 	Interactive bool              `json:"interactive,omitempty"` // --interactive --tty: keep the image shell from exiting immediately.
 	CreatedAt   time.Time         `json:"created_at"`
+	Public      *PublicAccess     `json:"public,omitempty"`
 
 	// Fields used by containers created from a Compose project.
 	Project   string   `json:"project,omitempty"`
@@ -57,6 +58,17 @@ type ContainerInfo struct {
 	Container
 	State  string `json:"state"`  // active, activating, deactivating, inactive, failed, missing, unknown
 	Detail string `json:"detail"` // np. running, exited, failed
+}
+
+type PublicAccess struct {
+	Hostname      string `json:"hostname"`
+	ContainerPort uint16 `json:"container_port"`
+	HostPort      uint16 `json:"host_port"`
+	Scheme        string `json:"scheme"`
+}
+
+type SetPublicAccessRequest struct {
+	ContainerPort uint16 `json:"container_port"`
 }
 
 type CreateContainerRequest struct {
@@ -215,6 +227,9 @@ func renderQuadlet(c Container, home string) string {
 		w("After=%s\nRequires=%s\n", unitService(d), unitService(d))
 	}
 	w("\n[Container]\nImage=%s\nContainerName=%s\nLabel=io.podhost.managed=true\n", c.Image, unitBase(c.Name))
+	if c.Public != nil {
+		w("PublishPort=127.0.0.1:%d:%d/tcp\n", c.Public.HostPort, c.Public.ContainerPort)
+	}
 	if len(c.Env) > 0 {
 		w("EnvironmentFile=%s/%s\n", home, envFileRel(c.Name))
 	}
@@ -681,7 +696,9 @@ func (m *Manager) ContainerAction(ctx context.Context, account, name, action str
 
 // DeleteContainer stops the container and removes its definition. Volume data is kept unless
 // purgeData is true. Containers from a Compose project must be removed with the project.
-func (m *Manager) DeleteContainer(ctx context.Context, account, name string, purgeData bool) error {
+func (m *Manager) DeleteContainer(ctx context.Context, account, name string, purgeData bool) (retErr error) {
+	m.exposureMu.Lock()
+	defer m.exposureMu.Unlock()
 	defer m.lockAccount(account)()
 	acc, c, err := m.findOwned(account, name)
 	if err != nil {
@@ -689,6 +706,28 @@ func (m *Manager) DeleteContainer(ctx context.Context, account, name string, pur
 	}
 	if c.Project != "" {
 		return conflictf("container belongs to project %q; delete the entire project or edit its Compose file", c.Project)
+	}
+	list, err := m.containers.load(account)
+	if err != nil {
+		return err
+	}
+	if c.Public != nil {
+		rest := make([]Container, 0, len(list)-1)
+		for _, item := range list {
+			if item.Name != name {
+				rest = append(rest, item)
+			}
+		}
+		if err := m.syncProxyRoutesFor(ctx, account, rest); err != nil {
+			return err
+		}
+		defer func() {
+			if retErr != nil {
+				if restoreErr := m.syncProxyRoutes(ctx); restoreErr != nil {
+					retErr = fmt.Errorf("%w (restoring reverse proxy route: %v)", retErr, restoreErr)
+				}
+			}
+		}()
 	}
 	if err := m.ensureUserManager(ctx, acc.UID); err != nil {
 		log.Printf("delete %s/%s: %v", account, name, err)
@@ -705,14 +744,13 @@ func (m *Manager) DeleteContainer(ctx context.Context, account, name string, pur
 			log.Printf("delete %s/%s: removing volume: %v", account, name, err)
 		}
 	}
-	list, err := m.containers.load(account)
-	if err != nil {
-		return err
-	}
 	if i := findContainer(list, name); i >= 0 {
 		list = append(list[:i], list[i+1:]...)
 	}
-	return m.containers.save(account, list)
+	if err := m.containers.save(account, list); err != nil {
+		return err
+	}
+	return nil
 }
 
 const maxLogBytes = 64 << 10

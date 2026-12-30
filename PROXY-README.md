@@ -1,14 +1,53 @@
-# Podhost Reverse Proxy and TLS Setup
+# Podhost Reverse Proxy and Application Ingress
 
 Podhost's web panel does not provide a TLS listener. It serves HTTP on
 `127.0.0.1:8080` by default. For HTTPS access, keep the panel on loopback and
 put a reverse proxy in front of it. The proxy terminates TLS and forwards
-requests to the panel.
+requests to the panel. The same proxy can expose customer HTTP applications
+without publishing their container ports to the network.
 
-This guide covers Caddy, Nginx, and Apache HTTP Server on Rocky Linux 9,
-Debian, and Ubuntu. The examples use `panel.example.com`; replace it with a
-DNS name or IP address that resolves to the server. The name used in the URL
-must also appear in the certificate's Subject Alternative Name (SAN).
+This guide covers the interactive installer and manual Caddy, Nginx, and
+Apache HTTP Server setup on Rocky Linux 9, Debian, and Ubuntu.
+
+## Interactive package installation
+
+Release builds include `install-podhost.sh` alongside the deb/rpm packages. Use
+the helper for a first-time installation with proxy selection:
+
+```sh
+chmod +x install-podhost.sh
+sudo ./install-podhost.sh ./podhost_VERSION_ARCH.deb
+# or
+sudo ./install-podhost.sh ./podhost_VERSION_ARCH.rpm
+```
+
+The helper prompts for a proxy and explains the TLS choices before installing
+Podhost and the selected proxy in one APT/DNF transaction. Direct package
+installation stays non-interactive for automation. Caddy is recommended when
+the host has a public DNS name and inbound TCP 80/443; it can obtain public
+certificates automatically. Nginx and Apache can use a supplied or
+self-signed wildcard certificate, or HTTP-only mode for private/testing use.
+The helper offers Caddy only if it is installed or available from the
+configured repositories.
+
+When a proxy is selected, the helper also asks for an application base domain,
+the backend port range, and the maximum number of public endpoints per account.
+Create a wildcard DNS A/AAAA record for `*.apps.example.com` (using the domain
+you entered) pointing to the server. The panel uses `panel.apps.example.com`;
+an application named `web` in account UID 10000 receives
+`web-u10000.apps.example.com`.
+
+Customers enable ingress on a container's detail page by selecting its HTTP
+listening port **inside** the container. Podhost allocates the host-side port
+automatically from the configured pool and binds it only to `127.0.0.1`.
+Customers cannot select host ports, and firewall rules should expose only the
+proxy's ports 80/443. Public URLs and TLS behavior depend on the proxy/TLS
+choice made during installation.
+
+The generated application routes are stored in
+`/etc/podhost/proxy/routes.generated` and are managed by `podhost-agent`; do not
+edit that file directly. Change the port pool or per-account endpoint limit in
+`/etc/podhost/agent.env`, then restart `podhost-agent`.
 
 ## Shared Podhost Configuration
 

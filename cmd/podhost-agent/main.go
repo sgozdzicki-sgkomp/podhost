@@ -47,6 +47,11 @@ func main() {
 	}
 	runner := agent.ExecRunner{}
 	mgr := agent.NewManager(cfg, runner)
+	if cfg.ProxyType != "none" {
+		if err := mgr.ReconcileProxyRoutes(context.Background()); err != nil {
+			log.Printf("WARNING: reverse proxy routes could not be reconciled: %v", err)
+		}
+	}
 
 	allowed := []uint32{0}
 	if uid, err := agent.LookupUID(context.Background(), runner, *panelUser); err != nil {

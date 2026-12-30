@@ -47,7 +47,7 @@ func TestConfigValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := DefaultConfig()
-	c.SubIDBase = 50000 // nachodzi na zakres UID
+	c.SubIDBase = 50000 // overlaps the UID range.
 	if c.Validate() == nil {
 		t.Error("expected an error: SubIDBase <= UIDMax")
 	}
@@ -62,5 +62,21 @@ func TestConfigValidate(t *testing.T) {
 	})
 	if err != nil || cfg.UIDMin != 20000 || cfg.HomeBase != "/srv/home" {
 		t.Fatalf("%+v %v", cfg, err)
+	}
+	cfg, err = ConfigFromEnv(func(k string) string {
+		return map[string]string{
+			"PODHOST_PROXY_TYPE": "caddy", "PODHOST_PUBLIC_DOMAIN": "apps.example.test",
+			"PODHOST_PROXY_PORT_START": "21000", "PODHOST_PROXY_PORT_END": "22000",
+			"PODHOST_PROXY_MAX_PER_ACCOUNT": "25",
+		}[k]
+	})
+	if err != nil || cfg.ProxyType != "caddy" || cfg.PublicDomain != "apps.example.test" ||
+		cfg.ProxyPortStart != 21000 || cfg.ProxyPortEnd != 22000 || cfg.ProxyMaxPerAccount != 25 {
+		t.Fatalf("proxy config: %+v %v", cfg, err)
+	}
+	if _, err := ConfigFromEnv(func(k string) string {
+		return map[string]string{"PODHOST_PROXY_TYPE": "caddy", "PODHOST_PUBLIC_DOMAIN": "*.example.test"}[k]
+	}); err == nil {
+		t.Fatal("invalid public domain was accepted")
 	}
 }

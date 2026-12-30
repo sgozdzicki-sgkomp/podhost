@@ -236,11 +236,13 @@ func (m *Manager) CreateProject(ctx context.Context, account string, req CreateP
 	return &ProjectInfo{Project: p, Containers: m.infos(ctx, acc, res.Containers)}, nil
 }
 
-func (m *Manager) UpdateProject(ctx context.Context, account, name string, req UpdateProjectRequest) (*ProjectInfo, error) {
+func (m *Manager) UpdateProject(ctx context.Context, account, name string, req UpdateProjectRequest) (result *ProjectInfo, retErr error) {
 	res, err := ParseCompose(name, []byte(req.Compose))
 	if err != nil {
 		return nil, err
 	}
+	m.exposureMu.Lock()
+	defer m.exposureMu.Unlock()
 	defer m.lockAccount(account)()
 	acc, all, ps, err := m.loadProjectState(account)
 	if err != nil {
@@ -274,9 +276,30 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 		}
 		if o, ok := oldByName[c.Name]; ok {
 			c.CreatedAt = o.CreatedAt
+			c.Public = o.Public
 		} else {
 			c.CreatedAt = m.now().UTC()
 		}
+	}
+	routesChanged := false
+	for _, c := range old {
+		if c.Public != nil && findContainer(res.Containers, c.Name) < 0 {
+			routesChanged = true
+			break
+		}
+	}
+	if routesChanged {
+		proposed := append(append([]Container(nil), others...), res.Containers...)
+		if err := m.syncProxyRoutesFor(ctx, account, proposed); err != nil {
+			return nil, err
+		}
+		defer func() {
+			if retErr != nil {
+				if restoreErr := m.syncProxyRoutes(ctx); restoreErr != nil {
+					retErr = fmt.Errorf("%w (restoring reverse proxy routes: %v)", retErr, restoreErr)
+				}
+			}
+		}()
 	}
 	if err := m.ensureUserManager(ctx, acc.UID); err != nil {
 		return nil, err
@@ -345,6 +368,8 @@ func (m *Manager) UpdateProject(ctx context.Context, account, name string, req U
 		return nil, err
 	}
 	if err := m.projects.save(account, ps); err != nil {
+		_ = m.containers.save(account, all)
+		restore()
 		return nil, err
 	}
 	if req.Restart {
@@ -423,7 +448,9 @@ func (m *Manager) ProjectAction(ctx context.Context, account, name, action strin
 
 // DeleteProject removes services, definitions, and the project network. Named volumes and
 // ~/podhost/<project> (bind mount data) are kept unless purgeData is true.
-func (m *Manager) DeleteProject(ctx context.Context, account, name string, purgeData bool) error {
+func (m *Manager) DeleteProject(ctx context.Context, account, name string, purgeData bool) (retErr error) {
+	m.exposureMu.Lock()
+	defer m.exposureMu.Unlock()
 	defer m.lockAccount(account)()
 	acc, all, ps, err := m.loadProjectState(account)
 	if err != nil {
@@ -434,6 +461,27 @@ func (m *Manager) DeleteProject(ctx context.Context, account, name string, purge
 		return fmt.Errorf("%w: project %q", ErrNotFound, name)
 	}
 	cs := projectContainers(all, name)
+	rest := make([]Container, 0, len(all)-len(cs))
+	hasPublicAccess := false
+	for _, c := range all {
+		if c.Project != name {
+			rest = append(rest, c)
+		} else if c.Public != nil {
+			hasPublicAccess = true
+		}
+	}
+	if hasPublicAccess {
+		if err := m.syncProxyRoutesFor(ctx, account, rest); err != nil {
+			return err
+		}
+		defer func() {
+			if retErr != nil {
+				if restoreErr := m.syncProxyRoutes(ctx); restoreErr != nil {
+					retErr = fmt.Errorf("%w (restoring reverse proxy routes: %v)", retErr, restoreErr)
+				}
+			}
+		}()
+	}
 	if err := m.ensureUserManager(ctx, acc.UID); err != nil {
 		log.Printf("delete project %s/%s: %v", account, name, err)
 	}
@@ -471,16 +519,14 @@ func (m *Manager) DeleteProject(ctx context.Context, account, name string, purge
 			log.Printf("delete project %s/%s: removing directory: %v", account, name, err)
 		}
 	}
-	var rest []Container
-	for _, c := range all {
-		if c.Project != name {
-			rest = append(rest, c)
-		}
-	}
 	if err := m.containers.save(account, rest); err != nil {
 		return err
 	}
-	return m.projects.save(account, append(ps[:pi], ps[pi+1:]...))
+	if err := m.projects.save(account, append(ps[:pi], ps[pi+1:]...)); err != nil {
+		_ = m.containers.save(account, all)
+		return err
+	}
+	return nil
 }
 
 // trimCompose removes trailing whitespace before display.

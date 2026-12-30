@@ -5,13 +5,14 @@
 
 <section class="card">
   <table class="kv">
-    <tr><th>Obraz</th><td><code>{{.Image}}</code></td></tr>
+    <tr><th>Image</th><td><code>{{.Image}}</code></td></tr>
     <tr><th>Status</th><td>{{stateLabel .State}}{{if .Detail}} <small class="muted">({{.Detail}})</small>{{end}}</td></tr>
     {{if .Project}}<tr><th>Project</th><td><a href="/projects/{{.Project}}">{{.Project}}</a> (service <code>{{.Service}}</code>)</td></tr>{{end}}
     <tr><th>Command</th><td>{{if .Command}}<code>{{cmdText .Command}}</code>{{else}}<span class="muted">image default</span>{{end}}{{if .Interactive}} <span class="badge st-off">interactive mode</span>{{end}}</td></tr>
     <tr><th>Environment</th><td>{{range $k, $v := .Env}}<code>{{$k}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Env}}<small class="muted">(values hidden)</small>{{end}}</td></tr>
     {{range .Mounts}}<tr><th>{{if .SharedVolume}}Shared storage{{else}}Volume{{end}}</th><td><code>{{if .SharedVolume}}{{.SharedVolume}}{{else}}{{.Source}}{{end}}</code> → <code>{{.Target}}</code>{{if .Options}} <small class="muted">({{.Options}})</small>{{end}}</td></tr>{{end}}
     <tr><th>Persistent data</th><td>{{if .DataPath}}<code>{{.DataPath}}</code>{{else}}<span class="muted">none (the filesystem is discarded when stopped)</span>{{end}}</td></tr>
+    {{if .Public}}<tr><th>Public URL</th><td><a href="{{.Public.Scheme}}://{{.Public.Hostname}}">{{.Public.Scheme}}://{{.Public.Hostname}}</a> → container port <code>{{.Public.ContainerPort}}</code> (host port assigned automatically)</td></tr>{{end}}
     <tr><th>Created</th><td>{{date .CreatedAt}}</td></tr>
   </table>
   <div class="actions">
@@ -20,6 +21,26 @@
     <form class="inline" method="post" action="/containers/{{.Name}}/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Restart</button></form>
     <form class="inline" method="post" action="/containers/{{.Name}}/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary">Stop</button></form>
   </div>
+</section>
+
+<section class="card">
+  <h2>Public access</h2>
+  {{if .Public}}
+  <p class="muted">This service is available at <a href="{{.Public.Scheme}}://{{.Public.Hostname}}">{{.Public.Scheme}}://{{.Public.Hostname}}</a>. The backend port is private and assigned automatically.</p>
+  <form method="post" action="/containers/{{.Name}}/public/delete">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <button type="submit" class="secondary">Disable public access</button>
+  </form>
+  {{else}}
+  <p class="muted">Choose the HTTP port your application listens on inside the container. Podhost assigns a private host port from the administrator's pool and generates a subdomain under the configured application domain. A wildcard DNS record for that domain must point to this server.</p>
+  <form method="post" action="/containers/{{.Name}}/public">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Application port inside the container
+      <input type="number" name="container_port" min="1" max="65535" value="80" required>
+    </label>
+    <button type="submit">Enable public access</button>
+  </form>
+  {{end}}
 </section>
 
 <section class="card">

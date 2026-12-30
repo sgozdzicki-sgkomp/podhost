@@ -37,6 +37,8 @@ type Agent interface {
 
 	ListContainers(ctx context.Context, account string) ([]agent.ContainerInfo, error)
 	GetContainer(ctx context.Context, account, name string) (*agent.ContainerInfo, error)
+	SetPublicAccess(ctx context.Context, account, name string, req agent.SetPublicAccessRequest) (*agent.ContainerInfo, error)
+	RemovePublicAccess(ctx context.Context, account, name string) error
 	CreateContainer(ctx context.Context, account string, req agent.CreateContainerRequest) (*agent.ContainerInfo, error)
 	ContainerAction(ctx context.Context, account, name, action string) error
 	DeleteContainer(ctx context.Context, account, name string, purgeData bool) error
@@ -216,6 +218,19 @@ func (c *Client) GetContainer(ctx context.Context, account, name string) (*agent
 		return nil, err
 	}
 	return &out, nil
+}
+
+func (c *Client) SetPublicAccess(ctx context.Context, account, name string, req agent.SetPublicAccessRequest) (*agent.ContainerInfo, error) {
+	var out agent.ContainerInfo
+	p := containerPath(account, name) + "/public"
+	if err := c.do(ctx, "PUT", p, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) RemovePublicAccess(ctx context.Context, account, name string) error {
+	return c.do(ctx, "DELETE", containerPath(account, name)+"/public", nil, nil)
 }
 
 func (c *Client) CreateContainer(ctx context.Context, account string, req agent.CreateContainerRequest) (*agent.ContainerInfo, error) {
