@@ -139,7 +139,6 @@ EOF
   apache)
     if command -v a2enconf >/dev/null; then
       a2enmod proxy proxy_http proxy_wstunnel headers >/dev/null
-      [[ -z "$cert" ]] || a2enmod ssl >/dev/null
       cat >/etc/apache2/conf-available/podhost-ingress.conf <<EOF
 IncludeOptional $routes
 EOF
@@ -159,7 +158,7 @@ printf '[Unit]\nWants=%s.service\nAfter=%s.service\n' "$service" "$service" \
   >/etc/systemd/system/podhost-agent.service.d/20-reverse-proxy.conf
 chmod 0644 /etc/systemd/system/podhost-agent.service.d/20-reverse-proxy.conf
 
-if [[ -n "$cert" && "$proxy" == apache ]] && command -v a2enmod >/dev/null; then
+if [[ "$proxy" == apache ]] && command -v a2enmod >/dev/null; then
   a2enmod ssl >/dev/null
 fi
 

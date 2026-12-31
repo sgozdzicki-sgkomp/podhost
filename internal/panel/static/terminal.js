@@ -21,6 +21,27 @@
 
   function say(text) { if (status) { status.textContent = text; } }
 
+  var popout = document.getElementById('terminal-popout');
+  if (popout) {
+    popout.addEventListener('click', function () {
+      window.open(location.href, '_blank', 'noopener,noreferrer');
+    });
+  }
+  var fullscreen = document.getElementById('terminal-fullscreen');
+  if (fullscreen) {
+    fullscreen.addEventListener('click', function () {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else if (el.requestFullscreen) {
+        el.requestFullscreen();
+      }
+    });
+    document.addEventListener('fullscreenchange', function () {
+      fullscreen.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+      window.setTimeout(function () { fit.fit(); term.focus(); }, 50);
+    });
+  }
+
   var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   var url = proto + '//' + location.host + el.dataset.ws + '?cols=' + term.cols + '&rows=' + term.rows;
   var ws = new WebSocket(url);

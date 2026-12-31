@@ -27,18 +27,33 @@
   <h2>Public access</h2>
   {{if .Public}}
   <p class="muted">This service is available at <a href="{{.Public.Scheme}}://{{.Public.Hostname}}">{{.Public.Scheme}}://{{.Public.Hostname}}</a>. The backend port is private and assigned automatically.</p>
+  {{end}}
+  {{if $.Domains}}
+  <form method="post" action="/containers/{{.Name}}/public">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="grid2">
+      <label>Domain
+        <select name="domain" required>
+          {{range $.Domains}}<option value="{{.Domain}}" {{if eq $.Form.domain .Domain}}selected{{end}}>{{.Domain}}{{if .HTTPS}} (HTTPS){{else}} (HTTP){{end}}</option>{{end}}
+        </select>
+      </label>
+      <label>Subdomain label
+        <input name="subdomain" value="{{$.Form.subdomain}}" placeholder="{{.Name}}" pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" maxlength="63">
+      </label>
+    </div>
+    <label>Application port inside the container
+      <input type="number" name="container_port" min="1" max="65535" value="{{if $.Form.container_port}}{{$.Form.container_port}}{{else}}80{{end}}" required>
+    </label>
+    <p class="muted">Leave the subdomain empty to use a generated name. Create a wildcard DNS record for the assigned domain and point it to this server.</p>
+    <button type="submit">{{if .Public}}Update public address{{else}}Enable public access{{end}}</button>
+  </form>
+  {{else}}
+  <p class="muted">No domains are available. Ask the administrator to assign a domain to this account.</p>
+  {{end}}
+  {{if .Public}}
   <form method="post" action="/containers/{{.Name}}/public/delete">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <button type="submit" class="secondary">Disable public access</button>
-  </form>
-  {{else}}
-  <p class="muted">Choose the HTTP port your application listens on inside the container. Podhost assigns a private host port from the administrator's pool and generates a subdomain under the configured application domain. A wildcard DNS record for that domain must point to this server.</p>
-  <form method="post" action="/containers/{{.Name}}/public">
-    <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <label>Application port inside the container
-      <input type="number" name="container_port" min="1" max="65535" value="80" required>
-    </label>
-    <button type="submit">Enable public access</button>
   </form>
   {{end}}
 </section>

@@ -25,6 +25,7 @@ type Account struct {
 	SubIDStart uint64    `json:"subid_start"`
 	SubIDCount uint64    `json:"subid_count"`
 	Limits     Limits    `json:"limits"`
+	Domains    []DomainAssignment `json:"domains,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 }
 

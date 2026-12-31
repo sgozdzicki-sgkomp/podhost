@@ -61,6 +61,8 @@ button.secondary { background: none; color: var(--accent); border: 1px solid var
 h3 { font-size: .85rem; color: var(--muted); margin: 1rem 0 .3rem; text-transform: uppercase; letter-spacing: .03em; }
 pre { margin: 0; padding: .7rem .9rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; max-height: 320px; font-size: .82rem; line-height: 1.4; white-space: pre-wrap; word-break: break-all; }
 .terminal { background: #0d1117; border-radius: 8px; padding: .5rem; height: 62vh; min-height: 320px; }
+.terminal:fullscreen { height: 100vh; min-height: 100vh; width: 100vw; border-radius: 0; box-sizing: border-box; }
+.terminal-actions { margin-bottom: .7rem; }
 textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85rem; line-height: 1.45; tab-size: 2; white-space: pre; overflow: auto; }
 .flash { white-space: pre-line; }
 details.help { margin-top: .8rem; color: var(--muted); font-size: .88rem; }

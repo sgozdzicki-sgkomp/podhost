@@ -53,6 +53,9 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /v1/accounts/{name}/adopt", s.adoptAccount)
 	mux.HandleFunc("PUT /v1/accounts/{name}/limits", s.setLimits)
 	mux.HandleFunc("PUT /v1/accounts/{name}/password", s.setPassword)
+	mux.HandleFunc("GET /v1/accounts/{name}/domains", s.listDomains)
+	mux.HandleFunc("POST /v1/accounts/{name}/domains", s.assignDomain)
+	mux.HandleFunc("DELETE /v1/accounts/{name}/domains/{domain}", s.removeDomain)
 	mux.HandleFunc("DELETE /v1/accounts/{name}", s.deleteAccount)
 
 	mux.HandleFunc("GET /v1/accounts/{name}/containers", s.listContainers)
@@ -75,6 +78,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("PUT /v1/accounts/{name}/projects/{p}", s.updateProject)
 	mux.HandleFunc("POST /v1/accounts/{name}/projects/{p}/{action}", s.projectAction)
 	mux.HandleFunc("DELETE /v1/accounts/{name}/projects/{p}", s.deleteProject)
+
+	mux.HandleFunc("GET /v1/accounts/{name}/app-templates", s.listAppTemplates)
+	mux.HandleFunc("POST /v1/accounts/{name}/app-templates", s.saveAppTemplate)
+	mux.HandleFunc("DELETE /v1/accounts/{name}/app-templates/{template}", s.deleteAppTemplate)
 	return mux
 }
 
@@ -180,6 +187,37 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, acc)
+}
+
+func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
+	domains, err := s.mgr.ListDomains(r.PathValue("name"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, domains)
+}
+
+func (s *Server) assignDomain(w http.ResponseWriter, r *http.Request) {
+	var req AssignDomainRequest
+	if err := decode(w, r, &req, false); err != nil {
+		s.fail(w, err)
+		return
+	}
+	acc, err := s.mgr.AssignDomain(detached(r), r.PathValue("name"), req)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, acc)
+}
+
+func (s *Server) removeDomain(w http.ResponseWriter, r *http.Request) {
+	if err := s.mgr.RemoveDomain(detached(r), r.PathValue("name"), r.PathValue("domain")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {

@@ -28,6 +28,8 @@ type fakeAgent struct {
 	projects   map[string]*agent.ProjectInfo   // "account/name"
 	containers map[string]*agent.ContainerInfo // "account/name"
 	volumes    map[string]bool                 // "account/name"
+	domains    map[string][]agent.DomainInfo
+	templates  map[string]agent.AppTemplate
 	logs       agent.ContainerLogs
 	dial       func(account, name string, cols, rows int) (*websocket.Conn, error)
 }
@@ -38,6 +40,8 @@ func newFakeAgent() *fakeAgent {
 		containers: map[string]*agent.ContainerInfo{},
 		projects:   map[string]*agent.ProjectInfo{},
 		volumes:    map[string]bool{},
+		domains:    map[string][]agent.DomainInfo{},
+		templates:  map[string]agent.AppTemplate{},
 		users: map[string][2]string{
 			"moon":  {"admin-haslo-123", agent.RoleAdmin},
 			"alice": {"alice-haslo-123", agent.RoleCustomer},
@@ -116,6 +120,35 @@ func (f *fakeAgent) SetPassword(_ context.Context, n, p string) error {
 	return nil
 }
 
+func (f *fakeAgent) ListDomains(_ context.Context, account string) ([]agent.DomainInfo, error) {
+	return append([]agent.DomainInfo(nil), f.domains[account]...), nil
+}
+
+func (f *fakeAgent) AssignDomain(_ context.Context, account string, req agent.AssignDomainRequest) (*agent.Account, error) {
+	f.rec("assign-domain " + account + " " + req.Domain)
+	a, ok := f.accounts[account]
+	if !ok {
+		return nil, &APIError{Status: 404, Message: "not found"}
+	}
+	a.Domains = append(a.Domains, agent.DomainAssignment{Domain: req.Domain, TLSCert: req.TLSCert, TLSKey: req.TLSKey})
+	return a, nil
+}
+
+func (f *fakeAgent) RemoveDomain(_ context.Context, account, domain string) error {
+	f.rec("remove-domain " + account + " " + domain)
+	a, ok := f.accounts[account]
+	if !ok {
+		return &APIError{Status: 404, Message: "not found"}
+	}
+	for i, assigned := range a.Domains {
+		if assigned.Domain == domain {
+			a.Domains = append(a.Domains[:i], a.Domains[i+1:]...)
+			return nil
+		}
+	}
+	return &APIError{Status: 404, Message: "not found"}
+}
+
 func (f *fakeAgent) Delete(_ context.Context, n string, purge bool) error {
 	f.rec("delete " + n + " purge=" + map[bool]string{true: "yes", false: "no"}[purge])
 	delete(f.accounts, n)
@@ -151,6 +184,31 @@ func (f *fakeAgent) DeleteSharedVolume(_ context.Context, account, name string) 
 		return &APIError{Status: 404, Message: "not found: shared storage"}
 	}
 	delete(f.volumes, key)
+	return nil
+}
+
+func (f *fakeAgent) ListAppTemplates(_ context.Context, account string) ([]agent.AppTemplate, error) {
+	f.rec("list-app-templates " + account)
+	var out []agent.AppTemplate
+	prefix := account + "/"
+	for key, item := range f.templates {
+		if strings.HasPrefix(key, prefix) {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAgent) SaveAppTemplate(_ context.Context, account string, req agent.SaveTemplateRequest) (*agent.AppTemplate, error) {
+	f.rec("save-app-template " + account + " " + req.Name)
+	item := agent.AppTemplate{Name: req.Name, Title: req.Title, Description: req.Description, Compose: req.Compose}
+	f.templates[account+"/"+req.Name] = item
+	return &item, nil
+}
+
+func (f *fakeAgent) DeleteAppTemplate(_ context.Context, account, name string) error {
+	f.rec("delete-app-template " + account + " " + name)
+	delete(f.templates, account+"/"+name)
 	return nil
 }
 
@@ -313,10 +371,12 @@ func TestCustomerAccessIsolated(t *testing.T) {
 	if rec := e.do("GET", "/", c, nil); rec.Header().Get("Location") != "/containers" {
 		t.Errorf("customer should redirect to /containers, got %s", rec.Header().Get("Location"))
 	}
+
 	me := e.do("GET", "/me", c, nil).Body.String()
 	if !strings.Contains(me, "RAM 512M") || strings.Contains(me, "bob") {
 		t.Errorf("/me:\n%s", me)
 	}
+
 	for _, p := range []string{"/accounts", "/accounts/bob"} {
 		if rec := e.do("GET", p, c, nil); rec.Code != 403 {
 			t.Errorf("GET %s as customer: %d", p, rec.Code)
@@ -343,6 +403,86 @@ func TestAdminCannotUseCustomerPages(t *testing.T) {
 	c := e.login("moon", "admin-haslo-123")
 	if rec := e.do("GET", "/me", c, nil); rec.Code != 403 {
 		t.Errorf("/me as admin: %d", rec.Code)
+	}
+	if rec := e.do("GET", "/templates", c, nil); rec.Code != http.StatusForbidden {
+		t.Errorf("/templates as admin: %d", rec.Code)
+	}
+}
+
+func TestAdminCanAssignAndRemoveAccountDomain(t *testing.T) {
+	e := newEnv(t)
+	e.a.accounts["alice"] = &agent.Account{Name: "alice", UID: 10000, Source: agent.SourceLocal, Home: "/home/alice"}
+	cookie := e.login("moon", "admin-haslo-123")
+	csrf := e.csrf(cookie)
+
+	rec := e.do("POST", "/accounts/alice/domains", cookie, url.Values{
+		"csrf": {csrf}, "domain": {"customer.example.test"},
+	})
+	if rec.Code != http.StatusSeeOther || !e.a.called("assign-domain alice customer.example.test") {
+		t.Fatalf("assign domain: %d %v", rec.Code, e.a.calls)
+	}
+	page := e.do("GET", "/accounts/alice", cookie, nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "customer.example.test") {
+		t.Fatalf("domain missing from account page: %d %s", page.Code, page.Body.String())
+	}
+
+	rec = e.do("POST", "/accounts/alice/domains/customer.example.test/delete", cookie, url.Values{"csrf": {csrf}})
+	if rec.Code != http.StatusSeeOther || len(e.a.accounts["alice"].Domains) != 0 {
+		t.Fatalf("remove domain: %d %+v", rec.Code, e.a.accounts["alice"].Domains)
+	}
+}
+
+func TestCustomTemplateCanBeSavedDeployedAndDeleted(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.login("alice", "alice-haslo-123")
+	csrf := e.csrf(cookie)
+	compose := "services:\n  web:\n    image: nginx:alpine\n    environment:\n      APP_PASSWORD: __PODHOST_SECRET_APP__\n"
+
+	rec := e.do("POST", "/templates", cookie, url.Values{
+		"csrf": {csrf}, "name": {"my-stack"}, "title": {"My stack"},
+		"description": {"A reusable stack"}, "compose": {compose},
+	})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/templates/my-stack" {
+		t.Fatalf("save template: %d %s %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	list := e.do("GET", "/templates", cookie, nil)
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), "My stack") {
+		t.Fatalf("template list: %d %s", list.Code, list.Body.String())
+	}
+	page := e.do("GET", "/templates/my-stack", cookie, nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "My stack") {
+		t.Fatalf("template detail: %d %s", page.Code, page.Body.String())
+	}
+
+	rec = e.do("POST", "/templates/my-stack", cookie, url.Values{
+		"csrf": {csrf}, "action": {"deploy"}, "project_name": {"demo"},
+		"compose": {compose}, "start": {"on"},
+	})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/projects/demo" {
+		t.Fatalf("deploy template: %d %s %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	project := e.a.projects["alice/demo"]
+	if project == nil || strings.Contains(project.Compose, "__PODHOST_SECRET_") ||
+		!regexp.MustCompile(`APP_PASSWORD: [0-9a-f]{64}`).MatchString(project.Compose) {
+		t.Fatalf("deployment secret was not generated: %+v", project)
+	}
+
+	rec = e.do("POST", "/templates/my-stack/delete", cookie, url.Values{"csrf": {csrf}})
+	if rec.Code != http.StatusSeeOther || e.a.templates["alice/my-stack"].Name != "" {
+		t.Fatalf("delete template: %d", rec.Code)
+	}
+}
+
+func TestAppTemplateSecretMarkersAreConsistentPerDeployment(t *testing.T) {
+	expanded, err := expandAppTemplateSecrets("__PODHOST_SECRET_DB__ __PODHOST_SECRET_DB__ __PODHOST_SECRET_APP__")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := strings.Fields(expanded)
+	if len(fields) != 3 || fields[0] != fields[1] || fields[0] == fields[2] ||
+		!regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(fields[0]) ||
+		strings.Contains(expanded, "__PODHOST_SECRET_") {
+		t.Fatalf("unexpected expanded secrets: %q", expanded)
 	}
 }
 

@@ -64,6 +64,7 @@ type Manager struct {
 
 	containers containerStore
 	projects   projectStore
+	templates  templateStore
 	cLocks     sync.Map // account -> *sync.Mutex (container operations)
 	exposureMu sync.Mutex
 	shellMu    sync.Mutex
@@ -81,7 +82,8 @@ func NewManager(cfg Config, r Runner) *Manager {
 	return &Manager{
 		cfg: cfg, run: r, store: store{dir: cfg.StateDir},
 		authLimit:  ratelimit.New(5, 10*time.Minute),
-		containers: containerStore{dir: cfg.StateDir}, projects: projectStore{dir: cfg.StateDir}, shells: map[string]int{},
+		containers: containerStore{dir: cfg.StateDir}, projects: projectStore{dir: cfg.StateDir},
+		templates: templateStore{dir: cfg.StateDir}, shells: map[string]int{},
 		spawn: startPTY, shellArgv: podmanShellArgv,
 		chown: os.Chown, now: time.Now,
 	}

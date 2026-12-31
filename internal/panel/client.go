@@ -31,9 +31,17 @@ type Agent interface {
 	SetPassword(ctx context.Context, name, password string) error
 	Delete(ctx context.Context, name string, purge bool) error
 
+	ListDomains(ctx context.Context, account string) ([]agent.DomainInfo, error)
+	AssignDomain(ctx context.Context, account string, req agent.AssignDomainRequest) (*agent.Account, error)
+	RemoveDomain(ctx context.Context, account, domain string) error
+
 	ListSharedVolumes(ctx context.Context, account string) ([]agent.SharedVolume, error)
 	CreateSharedVolume(ctx context.Context, account string, req agent.CreateSharedVolumeRequest) (*agent.SharedVolume, error)
 	DeleteSharedVolume(ctx context.Context, account, name string) error
+
+	ListAppTemplates(ctx context.Context, account string) ([]agent.AppTemplate, error)
+	SaveAppTemplate(ctx context.Context, account string, req agent.SaveTemplateRequest) (*agent.AppTemplate, error)
+	DeleteAppTemplate(ctx context.Context, account, name string) error
 
 	ListContainers(ctx context.Context, account string) ([]agent.ContainerInfo, error)
 	GetContainer(ctx context.Context, account, name string) (*agent.ContainerInfo, error)
@@ -175,6 +183,26 @@ func (c *Client) SetPassword(ctx context.Context, name, password string) error {
 	return c.do(ctx, "PUT", "/v1/accounts/"+url.PathEscape(name)+"/password", map[string]string{"password": password}, nil)
 }
 
+func (c *Client) ListDomains(ctx context.Context, account string) ([]agent.DomainInfo, error) {
+	var out []agent.DomainInfo
+	p := "/v1/accounts/" + url.PathEscape(account) + "/domains"
+	return out, c.do(ctx, "GET", p, nil, &out)
+}
+
+func (c *Client) AssignDomain(ctx context.Context, account string, req agent.AssignDomainRequest) (*agent.Account, error) {
+	var out agent.Account
+	p := "/v1/accounts/" + url.PathEscape(account) + "/domains"
+	if err := c.do(ctx, "POST", p, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) RemoveDomain(ctx context.Context, account, domain string) error {
+	p := "/v1/accounts/" + url.PathEscape(account) + "/domains/" + url.PathEscape(domain)
+	return c.do(ctx, "DELETE", p, nil, nil)
+}
+
 func (c *Client) Delete(ctx context.Context, name string, purge bool) error {
 	p := "/v1/accounts/" + url.PathEscape(name)
 	if purge {
@@ -200,6 +228,26 @@ func (c *Client) CreateSharedVolume(ctx context.Context, account string, req age
 
 func (c *Client) DeleteSharedVolume(ctx context.Context, account, name string) error {
 	p := "/v1/accounts/" + url.PathEscape(account) + "/shared-volumes/" + url.PathEscape(name)
+	return c.do(ctx, "DELETE", p, nil, nil)
+}
+
+func (c *Client) ListAppTemplates(ctx context.Context, account string) ([]agent.AppTemplate, error) {
+	var out []agent.AppTemplate
+	p := "/v1/accounts/" + url.PathEscape(account) + "/app-templates"
+	return out, c.do(ctx, "GET", p, nil, &out)
+}
+
+func (c *Client) SaveAppTemplate(ctx context.Context, account string, req agent.SaveTemplateRequest) (*agent.AppTemplate, error) {
+	var out agent.AppTemplate
+	p := "/v1/accounts/" + url.PathEscape(account) + "/app-templates"
+	if err := c.do(ctx, "POST", p, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteAppTemplate(ctx context.Context, account, name string) error {
+	p := "/v1/accounts/" + url.PathEscape(account) + "/app-templates/" + url.PathEscape(name)
 	return c.do(ctx, "DELETE", p, nil, nil)
 }
 

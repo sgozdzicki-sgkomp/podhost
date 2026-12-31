@@ -19,6 +19,9 @@ AlmaLinux 9 or later. Quadlet requires Podman 4.4 or later.
 - Optional public HTTP(S) ingress through an administrator-selected host
   reverse proxy, with automatically assigned loopback-only backend ports.
 - Container and service logs, lifecycle controls, and an in-browser terminal.
+- Preconfigured application stacks, per-account custom Compose templates, and a
+  local terminal client (`podhostctl`).
+- Administrator-assigned application domains with customer-managed subdomains.
 - A narrow allowlist for operations and Compose features, with customer
   ownership enforced by the agent.
 
@@ -157,7 +160,7 @@ and protocol headers. See [Panel setup](docs/panel.md#https-and-reverse-proxy).
 | Role | Access |
 | --- | --- |
 | Administrator | Member of `podhost-admin`; manages accounts, adoption, and resource limits at `/accounts`. |
-| Customer | Account recorded by the agent; manages their own containers, Compose projects, logs, terminal, profile, and password. |
+| Customer | Account recorded by the agent; manages their own containers, Compose projects, templates, assigned-domain ingress, shared storage, logs, terminal, profile, and password. |
 
 The panel obtains a customer's identity from the authenticated session, not from
 request parameters. The agent rejects accounts outside its configured UID range.
@@ -177,6 +180,14 @@ documented in [Containers and Compose projects](docs/containers.md). In brief:
   break customer isolation are rejected.
 - Containers are limited by account-level systemd cgroups and the configured
   maximum number of containers and terminal sessions.
+
+Customers can deploy built-in stacks (WordPress, Joomla, Drupal, Nextcloud +
+Collabora, ownCloud, Ghost, and Gitea) or save account-private custom templates.
+Administrators assign domains to accounts; customers can use those domains for
+their public container hostnames. See [domains and application templates](docs/domains-and-templates.md).
+The browser terminal can be opened in a separate window or full screen. A local
+terminal emulator can connect with `podhostctl shell`; it prompts for the
+account password and does not store credentials.
 
 ## Security model
 
@@ -207,6 +218,9 @@ describes bind-mount risks and recommended host settings.
 - [Container guide](docs/containers.md) — architecture, Compose support, mounts,
   account-shared storage, terminal lifecycle, host requirements, testing, and
   troubleshooting.
+- [Domains, templates, and local terminals](docs/domains-and-templates.md) —
+  domain assignment, subdomains, bundled stacks, custom templates, and
+  `podhostctl`.
 - [Agent API reference](docs/agent-api.md) — Unix socket API, endpoint payloads,
   account operations, authentication behavior, audit logging, and limitations.
 - [Third-party components](THIRD_PARTY.md) — bundled and linked dependencies.
@@ -216,6 +230,7 @@ describes bind-mount risks and recommended host settings.
 The deb/rpm packages install:
 
 - `/usr/bin/podhost-panel`
+- `/usr/bin/podhostctl`
 - `/usr/libexec/podhost/podhost-agent`
 - `/usr/libexec/podhost/proxy-setup`
 - `/usr/share/doc/podhost/install-podhost.sh`
@@ -224,6 +239,8 @@ The deb/rpm packages install:
 - the panel working directory at `/var/lib/podhost`
 
 The root-owned agent state is stored separately in `/var/lib/podhost-agent`.
-Package metadata in `packaging/nfpm.yaml` and `packaging/copyright` still
-contains maintainer, homepage, and license placeholders that should be set
+Podhost is licensed under the GNU General Public License, version 3 or (at your
+option) any later version; see [LICENSE](LICENSE). The package also installs
+the license text and third-party notices. The package maintainer and homepage
+metadata in `packaging/nfpm.yaml` still use example values and should be set
 before publishing production packages.

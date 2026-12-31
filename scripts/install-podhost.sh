@@ -121,7 +121,6 @@ if [[ "$proxy" != none ]]; then
         cert=/etc/podhost/proxy/wildcard.crt
         key=/etc/podhost/proxy/wildcard.key
         extra_packages+=(openssl)
-        if [[ "$proxy" == apache && "$family" == rpm ]]; then extra_packages+=(mod_ssl); fi
         ;;
       3)
         tls_mode=manual
@@ -135,7 +134,6 @@ if [[ "$proxy" != none ]]; then
           [[ "$key" =~ ^/[A-Za-z0-9._/-]+$ && -f "$key" ]] && break
           echo "The private key must exist at a safe absolute path."
         done
-        if [[ "$proxy" == apache && "$family" == rpm ]]; then extra_packages+=(mod_ssl); fi
         ;;
       *) echo "Invalid selection." >&2; exit 2 ;;
     esac
@@ -163,6 +161,7 @@ if [[ "$proxy" != none ]]; then
     nginx) selected_service=nginx ;;
     apache) selected_service=$([[ "$family" == debian ]] && echo apache2 || echo httpd) ;;
   esac
+  if [[ "$proxy" == apache && "$family" == rpm ]]; then extra_packages+=(mod_ssl); fi
   for candidate in caddy nginx apache2 httpd; do
     if [[ "$candidate" != "$selected_service" ]] && systemctl is-active --quiet "$candidate"; then
       echo "Another reverse proxy is active ($candidate). Stop or migrate it before installing $proxy." >&2

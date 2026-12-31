@@ -69,6 +69,8 @@ type PublicAccess struct {
 
 type SetPublicAccessRequest struct {
 	ContainerPort uint16 `json:"container_port"`
+	Domain        string `json:"domain,omitempty"`
+	Subdomain     string `json:"subdomain,omitempty"`
 }
 
 type CreateContainerRequest struct {

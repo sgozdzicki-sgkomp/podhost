@@ -1,0 +1,47 @@
+services:
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: nextcloud
+      MARIADB_USER: nextcloud
+      MARIADB_PASSWORD: __PODHOST_SECRET_NEXTCLOUD_DB__
+      MARIADB_ROOT_PASSWORD: __PODHOST_SECRET_NEXTCLOUD_ROOT__
+    volumes:
+      - db-data:/var/lib/mysql
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+  nextcloud:
+    image: nextcloud:apache
+    restart: unless-stopped
+    depends_on:
+      - db
+      - redis
+    environment:
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: __PODHOST_SECRET_NEXTCLOUD_DB__
+      MYSQL_HOST: db
+      REDIS_HOST: redis
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: __PODHOST_SECRET_NEXTCLOUD_ADMIN__
+      NEXTCLOUD_TRUSTED_DOMAINS: nextcloud.example.invalid
+    volumes:
+      - nextcloud-data:/var/www/html
+  collabora:
+    image: collabora/code:latest
+    restart: unless-stopped
+    environment:
+      username: admin
+      password: __PODHOST_SECRET_COLLABORA_ADMIN__
+      domain: nextcloud\.example\.invalid
+      aliasgroup1: https://nextcloud.example.invalid:443
+      server_name: office.example.invalid
+      extra_params: --o:ssl.enable=false --o:ssl.termination=true
+volumes:
+  db-data:
+  redis-data:
+  nextcloud-data:

@@ -12,7 +12,7 @@ priority: optional
 maintainer: "Podhost Maintainers <packages@example.invalid>"
 vendor: Podhost
 homepage: https://example.invalid/podhost
-license: Proprietary
+license: GPL-3.0-or-later
 description: |
   A hosting panel built on rootless Podman.
   Each customer account is a separate system or LDAP user,
@@ -39,6 +39,9 @@ overrides:
 contents:
   - src: dist/stage/podhost-panel
     dst: /usr/bin/podhost-panel
+    file_info: { mode: 0755 }
+  - src: dist/stage/podhostctl
+    dst: /usr/bin/podhostctl
     file_info: { mode: 0755 }
   - src: dist/stage/podhost-agent
     dst: /usr/libexec/podhost/podhost-agent
@@ -73,6 +76,12 @@ contents:
   - src: packaging/copyright
     dst: /usr/share/doc/podhost/copyright
     file_info: { mode: 0644 }
+  - src: LICENSE
+    dst: /usr/share/doc/podhost/LICENSE
+    file_info: { mode: 0644 }
+  - src: LICENSE
+    dst: /usr/share/licenses/podhost/LICENSE
+    file_info: { mode: 0644 }
   # Licenses for bundled components (their code is compiled into the binaries).
   - src: internal/yamlv3/LICENSE
     dst: /usr/share/doc/podhost/licenses/yaml.v3/LICENSE
@@ -85,6 +94,9 @@ contents:
     file_info: { mode: 0644 }
   - src: packaging/licenses/coder-websocket-LICENSE.txt
     dst: /usr/share/doc/podhost/licenses/coder-websocket/LICENSE
+    file_info: { mode: 0644 }
+  - src: packaging/licenses/golang-x-LICENSE.txt
+    dst: /usr/share/doc/podhost/licenses/golang-x/LICENSE
     file_info: { mode: 0644 }
 
 scripts:

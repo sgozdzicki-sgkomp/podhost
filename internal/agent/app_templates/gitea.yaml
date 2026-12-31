@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gitea
+      POSTGRES_USER: gitea
+      POSTGRES_PASSWORD: __PODHOST_SECRET_GITEA_DB__
+    volumes:
+      - db-data:/var/lib/postgresql/data
+  gitea:
+    image: gitea/gitea:1
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__HOST: db:5432
+      GITEA__database__NAME: gitea
+      GITEA__database__USER: gitea
+      GITEA__database__PASSWD: __PODHOST_SECRET_GITEA_DB__
+    volumes:
+      - data:/data
+volumes:
+  db-data:
+  data:

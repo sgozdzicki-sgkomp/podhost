@@ -30,7 +30,7 @@ install -m 0755 scripts/install-podhost.sh dist/install-podhost.sh
 for arch in $ARCHES; do
   echo ">> build linux/$arch"
   mkdir -p "dist/bin/$arch"
-  for cmd in podhost-agent podhost-panel; do
+  for cmd in podhost-agent podhost-panel podhostctl; do
     GOOS=linux GOARCH=$arch go build -trimpath \
       -ldflags "-s -w -X main.version=$VERSION" \
       -o "dist/bin/$arch/$cmd" "./cmd/$cmd"

@@ -1,0 +1,50 @@
+{{define "content"}}
+<p><a href="/templates">← All templates</a></p>
+{{with .AppTemplate}}
+<h1>{{.Title}}</h1>
+<p class="muted">{{.Description}}</p>
+
+<section class="card">
+  <h2>Deploy this template</h2>
+  <form method="post" action="/templates/{{.Name}}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Project name (2–12 characters: lowercase letters, numbers, hyphens)
+      <input name="project_name" pattern="[a-z][a-z0-9\-]{1,11}" value="{{$.Form.project_name}}" placeholder="e.g. blog" required>
+    </label>
+    <label>Compose YAML
+      <textarea class="code" name="compose" rows="18" spellcheck="false" required>{{$.Form.compose}}</textarea>
+    </label>
+    <label class="check"><input type="checkbox" name="start" {{if $.Form.start}}checked{{end}}> Start after creation</label>
+    <button type="submit" name="action" value="deploy">Deploy project</button>
+  </form>
+  <p class="muted">Secret markers are replaced with newly generated random credentials during deployment. The resulting Compose file is stored with the project so you can manage it later.</p>
+  {{template "composeHelp"}}
+</section>
+
+<section class="card">
+  <h2>{{if .BuiltIn}}Save a custom copy{{else}}Edit custom template{{end}}</h2>
+  <form method="post" action="/templates/{{.Name}}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Template name
+      <input name="template_name" pattern="[a-z][a-z0-9-]{1,30}" value="{{$.Form.template_name}}" {{if not .BuiltIn}}readonly{{end}} required>
+    </label>
+    <label>Title <input name="title" maxlength="80" value="{{$.Form.title}}" required></label>
+    <label>Description <input name="description" maxlength="500" value="{{$.Form.description}}"></label>
+    <label>Compose YAML
+      <textarea class="code" name="compose" rows="18" spellcheck="false" required>{{$.Form.compose}}</textarea>
+    </label>
+    <button type="submit" name="action" value="save">{{if .BuiltIn}}Save custom copy{{else}}Save changes{{end}}</button>
+  </form>
+</section>
+
+{{if not .BuiltIn}}
+<section class="card danger">
+  <h2>Delete custom template</h2>
+  <form method="post" action="/templates/{{.Name}}/delete">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <button type="submit" class="btn-danger">Delete template</button>
+  </form>
+</section>
+{{end}}
+{{end}}
+{{end}}

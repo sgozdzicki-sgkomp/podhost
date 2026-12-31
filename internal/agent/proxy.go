@@ -39,8 +39,8 @@ func validProxyPath(path string) bool {
 		!strings.Contains(path, "..") && proxyPathRe.MatchString(path)
 }
 
-func publicHostname(account *Account, container string, domain string) string {
-	return container + "-u" + strconv.Itoa(account.UID) + "." + domain
+func publicHostname(subdomain, domain string) string {
+	return subdomain + "." + domain
 }
 
 func (m *Manager) proxyEnabled() error {
@@ -50,8 +50,14 @@ func (m *Manager) proxyEnabled() error {
 	return nil
 }
 
-func (m *Manager) proxyRoutes(containers []Container) ([]byte, error) {
-	var entries []PublicAccess
+type proxyRoute struct {
+	PublicAccess
+	TLSCert string
+	TLSKey  string
+}
+
+func (m *Manager) proxyRoutes(containers []Container, domains map[string]DomainAssignment) ([]byte, error) {
+	var entries []proxyRoute
 	seenHosts, seenPorts := map[string]bool{}, map[uint16]bool{}
 	for _, c := range containers {
 		if c.Public == nil {
@@ -65,16 +71,35 @@ func (m *Manager) proxyRoutes(containers []Container) ([]byte, error) {
 			return nil, fmt.Errorf("duplicate public route registered for container %q", c.Name)
 		}
 		seenHosts[c.Public.Hostname], seenPorts[c.Public.HostPort] = true, true
-		entries = append(entries, *c.Public)
+		route := proxyRoute{PublicAccess: *c.Public}
+		if domain, ok := assignedDomainForHost(c.Public.Hostname, domains); ok {
+			route.TLSCert, route.TLSKey = m.domainTLS(domain), domain.TLSKey
+		} else if strings.HasSuffix(c.Public.Hostname, "."+m.cfg.PublicDomain) {
+			route.TLSCert, route.TLSKey = m.cfg.ProxyTLSCert, m.cfg.ProxyTLSKey
+		} else {
+			return nil, fmt.Errorf("public route for container %q uses an unassigned domain", c.Name)
+		}
+		entries = append(entries, route)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Hostname < entries[j].Hostname })
-	return renderProxyRoutes(m.cfg, entries), nil
+	return renderProxyRoutesWithTLS(m.cfg, entries), nil
 }
 
 func renderProxyRoutes(cfg Config, entries []PublicAccess) []byte {
+	routes := make([]proxyRoute, 0, len(entries))
+	for _, entry := range entries {
+		routes = append(routes, proxyRoute{PublicAccess: entry, TLSCert: cfg.ProxyTLSCert, TLSKey: cfg.ProxyTLSKey})
+	}
+	return renderProxyRoutesWithTLS(cfg, routes)
+}
+
+func renderProxyRoutesWithTLS(cfg Config, entries []proxyRoute) []byte {
 	var b strings.Builder
 	panelHost := "panel." + cfg.PublicDomain
-	entries = append(entries, PublicAccess{Hostname: panelHost, HostPort: 8080})
+	entries = append(entries, proxyRoute{
+		PublicAccess: PublicAccess{Hostname: panelHost, HostPort: 8080},
+		TLSCert: cfg.ProxyTLSCert, TLSKey: cfg.ProxyTLSKey,
+	})
 	switch cfg.ProxyType {
 	case "caddy":
 		for _, route := range entries {
@@ -86,9 +111,9 @@ func renderProxyRoutes(cfg Config, entries []PublicAccess) []byte {
 		}
 	case "nginx":
 		for _, route := range entries {
-			if cfg.ProxyTLSCert != "" {
+			if route.TLSCert != "" {
 				fmt.Fprintf(&b, "server {\n\tlisten 80;\n\tserver_name %s;\n\treturn 301 https://$host$request_uri;\n}\n\n", route.Hostname)
-				fmt.Fprintf(&b, "server {\n\tlisten 443 ssl;\n\tserver_name %s;\n\tssl_certificate %s;\n\tssl_certificate_key %s;\n", route.Hostname, cfg.ProxyTLSCert, cfg.ProxyTLSKey)
+				fmt.Fprintf(&b, "server {\n\tlisten 443 ssl;\n\tserver_name %s;\n\tssl_certificate %s;\n\tssl_certificate_key %s;\n", route.Hostname, route.TLSCert, route.TLSKey)
 			} else {
 				fmt.Fprintf(&b, "server {\n\tlisten 80;\n\tserver_name %s;\n", route.Hostname)
 			}
@@ -97,9 +122,9 @@ func renderProxyRoutes(cfg Config, entries []PublicAccess) []byte {
 		}
 	case "apache":
 		for _, route := range entries {
-			if cfg.ProxyTLSCert != "" {
+			if route.TLSCert != "" {
 				fmt.Fprintf(&b, "<VirtualHost *:80>\n\tServerName %s\n\tRedirect permanent / https://%s/\n</VirtualHost>\n\n", route.Hostname, route.Hostname)
-				fmt.Fprintf(&b, "<VirtualHost *:443>\n\tServerName %s\n\tSSLEngine on\n\tSSLCertificateFile %s\n\tSSLCertificateKeyFile %s\n\tRequestHeader unset X-Forwarded-For\n\tRequestHeader set X-Forwarded-Proto \"https\"\n", route.Hostname, cfg.ProxyTLSCert, cfg.ProxyTLSKey)
+				fmt.Fprintf(&b, "<VirtualHost *:443>\n\tServerName %s\n\tSSLEngine on\n\tSSLCertificateFile %s\n\tSSLCertificateKeyFile %s\n\tRequestHeader unset X-Forwarded-For\n\tRequestHeader set X-Forwarded-Proto \"https\"\n", route.Hostname, route.TLSCert, route.TLSKey)
 			} else {
 				fmt.Fprintf(&b, "<VirtualHost *:80>\n\tServerName %s\n\tRequestHeader unset X-Forwarded-For\n\tRequestHeader set X-Forwarded-Proto \"http\"\n", route.Hostname)
 			}
@@ -152,7 +177,11 @@ func (m *Manager) syncProxyRoutesFor(ctx context.Context, replacedAccount string
 		return fmt.Errorf("listing accounts for proxy configuration: %w", err)
 	}
 	var containers []Container
+	domains := map[string]DomainAssignment{}
 	for _, account := range accounts {
+		for _, domain := range account.Domains {
+			domains[domain.Domain] = domain
+		}
 		if account.Name == replacedAccount {
 			containers = append(containers, replacement...)
 			continue
@@ -163,7 +192,7 @@ func (m *Manager) syncProxyRoutesFor(ctx context.Context, replacedAccount string
 		}
 		containers = append(containers, list...)
 	}
-	data, err := m.proxyRoutes(containers)
+	data, err := m.proxyRoutes(containers, domains)
 	if err != nil {
 		return err
 	}
@@ -271,6 +300,56 @@ func (m *Manager) SetPublicAccess(ctx context.Context, account, name string, req
 	if err != nil {
 		return nil, err
 	}
+	domainName := strings.TrimSpace(req.Domain)
+	subdomain := strings.TrimSpace(req.Subdomain)
+	if domainName == "" && container.Public != nil {
+		for _, domain := range acc.Domains {
+			if strings.HasSuffix(container.Public.Hostname, "."+domain.Domain) {
+				domainName = domain.Domain
+				if subdomain == "" {
+					subdomain = strings.TrimSuffix(container.Public.Hostname, "."+domain.Domain)
+				}
+				break
+			}
+		}
+		if domainName == "" && strings.HasSuffix(container.Public.Hostname, "."+m.cfg.PublicDomain) {
+			domainName = m.cfg.PublicDomain
+			if subdomain == "" {
+				subdomain = strings.TrimSuffix(container.Public.Hostname, "."+domainName)
+			}
+		}
+	}
+	if domainName == "" {
+		if len(acc.Domains) > 0 {
+			domainName = acc.Domains[0].Domain
+		} else {
+			domainName = m.cfg.PublicDomain
+		}
+	}
+	domain := DomainAssignment{Domain: domainName}
+	assigned := domainName == m.cfg.PublicDomain && validPublicDomain(m.cfg.PublicDomain)
+	for _, candidate := range acc.Domains {
+		if candidate.Domain == domainName {
+			domain, assigned = candidate, true
+			break
+		}
+	}
+	if !assigned {
+		return nil, invalidf("domain %q is not assigned to this account", domainName)
+	}
+	if subdomain == "" {
+		subdomain = container.Name
+		if domainName == m.cfg.PublicDomain {
+			subdomain += "-u" + strconv.Itoa(acc.UID)
+		}
+	}
+	if !dnsNameRe.MatchString(subdomain) {
+		return nil, invalidf("subdomain must be a lowercase DNS label (letters, digits, and hyphens)")
+	}
+	hostname := publicHostname(subdomain, domainName)
+	if !validPublicDomain(hostname) {
+		return nil, invalidf("generated hostname is too long or invalid")
+	}
 	if err := m.ensureUserManager(ctx, acc.UID); err != nil {
 		return nil, err
 	}
@@ -285,13 +364,14 @@ func (m *Manager) SetPublicAccess(ctx context.Context, account, name string, req
 			return nil, err
 		}
 		container.Public = &PublicAccess{
-			Hostname: publicHostname(acc, container.Name, m.cfg.PublicDomain),
+			Hostname: hostname,
 			HostPort: port,
-			Scheme:   m.publicScheme(),
 		}
+	} else {
+		container.Public.Hostname = hostname
 	}
 	container.Public.ContainerPort = req.ContainerPort
-	container.Public.Scheme = m.publicScheme()
+	container.Public.Scheme = m.domainScheme(domain)
 	wasActive := m.unitStates(ctx, acc, []Container{old})[unitService(name)].state == "active"
 	if err := m.installUnit(ctx, acc, container); err != nil {
 		return nil, err
@@ -332,8 +412,8 @@ func (m *Manager) SetPublicAccess(ctx context.Context, account, name string, req
 	return m.containerInfo(ctx, acc, container), nil
 }
 
-func (m *Manager) publicScheme() string {
-	if m.cfg.ProxyType == "caddy" || (m.cfg.ProxyTLSCert != "" && m.cfg.ProxyTLSMode == "manual") {
+func (m *Manager) domainScheme(domain DomainAssignment) string {
+	if m.cfg.ProxyType == "caddy" || m.domainTLS(domain) != "" {
 		return "https"
 	}
 	return "http"

@@ -1,0 +1,21 @@
+services:
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: drupal
+      MARIADB_USER: drupal
+      MARIADB_PASSWORD: __PODHOST_SECRET_DRUPAL_DB__
+      MARIADB_ROOT_PASSWORD: __PODHOST_SECRET_DRUPAL_ROOT__
+    volumes:
+      - db-data:/var/lib/mysql
+  drupal:
+    image: drupal:10-apache
+    restart: unless-stopped
+    depends_on:
+      - db
+    volumes:
+      - site-data:/var/www/html
+volumes:
+  db-data:
+  site-data:

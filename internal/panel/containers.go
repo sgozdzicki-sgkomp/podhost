@@ -185,8 +185,29 @@ func (s *Server) containerPage(w http.ResponseWriter, r *http.Request, sess *Ses
 	if err != nil || logs == nil {
 		logs = &agent.ContainerLogs{}
 	}
+	domains, err := s.agent.ListDomains(r.Context(), sess.User)
+	if err != nil {
+		sess.setFlash("err", userMessage(err))
+	}
+	form := map[string]string{}
+	form["container_port"] = "80"
+	if len(domains) > 0 {
+		form["domain"] = domains[0].Domain
+	}
+	if info.Public != nil {
+		form["container_port"] = strconv.Itoa(int(info.Public.ContainerPort))
+		for _, domain := range domains {
+			suffix := "." + domain.Domain
+			if strings.HasSuffix(info.Public.Hostname, suffix) {
+				form["domain"] = domain.Domain
+				form["subdomain"] = strings.TrimSuffix(info.Public.Hostname, suffix)
+				break
+			}
+		}
+	}
 	s.render(w, http.StatusOK, "container", sess, pageData{
 		Title: "Container " + info.Name, Container: info, Logs: logs,
+		Domains: domains, Form: form,
 		Refresh: info.State == "activating" || info.State == "deactivating",
 	})
 }
@@ -199,7 +220,11 @@ func (s *Server) containerPublic(w http.ResponseWriter, r *http.Request, sess *S
 		http.Redirect(w, r, "/containers/"+url.PathEscape(name), http.StatusSeeOther)
 		return
 	}
-	info, err := s.agent.SetPublicAccess(r.Context(), sess.User, name, agent.SetPublicAccessRequest{ContainerPort: uint16(port)})
+	info, err := s.agent.SetPublicAccess(r.Context(), sess.User, name, agent.SetPublicAccessRequest{
+		ContainerPort: uint16(port),
+		Domain:        strings.TrimSpace(r.PostFormValue("domain")),
+		Subdomain:     strings.TrimSpace(r.PostFormValue("subdomain")),
+	})
 	if err != nil {
 		sess.setFlash("err", userMessage(err))
 	} else {

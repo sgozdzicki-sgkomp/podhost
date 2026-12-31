@@ -94,6 +94,49 @@ func TestPublicAccessUsesAutomaticLoopbackPort(t *testing.T) {
 	}
 }
 
+func TestAssignedDomainRoutingAndRemovalGuard(t *testing.T) {
+	m, _ := setupProjects(t)
+	m.cfg.ProxyType = "caddy"
+	m.cfg.PublicDomain = "apps.example.test"
+	m.cfg.ProxyPortStart = 24000
+	m.cfg.ProxyPortEnd = 24001
+	m.cfg.ProxyService = "caddy"
+	m.cfg.ProxyRoutesFile = filepath.Join(m.cfg.StateDir, "routes.generated")
+	ctx := context.Background()
+
+	if _, err := m.AssignDomain(ctx, "alice", AssignDomainRequest{Domain: "apps.example.test"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("default domain was assigned again: %v", err)
+	}
+	if _, err := m.AssignDomain(ctx, "alice", AssignDomainRequest{Domain: "customer.example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CreateContainer(ctx, "alice", CreateContainerRequest{Name: "web", Image: "nginx"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := m.SetPublicAccess(ctx, "alice", "web", SetPublicAccessRequest{
+		ContainerPort: 8080, Domain: "customer.example.test", Subdomain: "portal",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Public.Hostname != "portal.customer.example.test" || info.Public.Scheme != "https" {
+		t.Fatalf("unexpected assigned-domain route: %+v", info.Public)
+	}
+	routes, err := os.ReadFile(m.cfg.ProxyRoutesFile)
+	if err != nil || !strings.Contains(string(routes), "portal.customer.example.test") {
+		t.Fatalf("assigned-domain route missing: %s (%v)", routes, err)
+	}
+	if err := m.RemoveDomain(ctx, "alice", "customer.example.test"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("domain in active use was removed: %v", err)
+	}
+	if err := m.RemovePublicAccess(ctx, "alice", "web"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RemoveDomain(ctx, "alice", "customer.example.test"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPublicAccessAgentRoutes(t *testing.T) {
 	m, _ := setupProjects(t)
 	m.cfg.ProxyType = "caddy"

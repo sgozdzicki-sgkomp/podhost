@@ -237,6 +237,11 @@ running container, including project containers.
 - The terminal page has a dedicated CSP (`script-src 'self'`,
   `connect-src 'self'`). Styles allow `'unsafe-inline'` because xterm inserts
   `<style>` elements. Other pages do not execute scripts.
+- The browser terminal can be popped out into a separate window or switched to
+  full screen. For a local terminal emulator, use `podhostctl shell`; it
+  authenticates through the HTTPS panel, prompts for the account password, and
+  does not persist the credentials. See the
+  [domains and templates guide](domains-and-templates.md#browser-terminal-and-podhostctl).
 - Closing a terminal sends Ctrl-C and Ctrl-D, then SIGHUP after two seconds and
   SIGKILL two seconds later. A process inside the container that ignores HUP
   may remain until the container is restarted.

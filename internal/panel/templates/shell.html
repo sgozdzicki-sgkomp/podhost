@@ -3,9 +3,13 @@
 {{with .Container}}
 <p><a href="/containers/{{.Name}}">← {{.Name}}</a></p>
 <h1>Terminal: {{.Name}}</h1>
+<div class="actions terminal-actions">
+  <button type="button" id="terminal-popout">Open in new window</button>
+  <button type="button" class="secondary" id="terminal-fullscreen">Full screen</button>
+</div>
 <div id="terminal" class="terminal" data-ws="/containers/{{.Name}}/shell/ws"></div>
 <p id="term-status" class="muted">Connecting…</p>
-<p class="muted">The shell runs inside the container. The session ends when you log out, after a period of inactivity, or when you close the page.</p>
+<p class="muted">The shell runs inside the container. The session ends when you log out, after a period of inactivity, or when you close the page. For local terminal emulators, use <code>podhostctl shell --server https://panel.example --user ACCOUNT CONTAINER</code>.</p>
 {{end}}
 {{end}}
 {{define "scripts"}}

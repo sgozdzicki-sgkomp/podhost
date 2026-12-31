@@ -1,0 +1,30 @@
+services:
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: joomla
+      MARIADB_USER: joomla
+      MARIADB_PASSWORD: __PODHOST_SECRET_JOOMLA_DB__
+      MARIADB_ROOT_PASSWORD: __PODHOST_SECRET_JOOMLA_ROOT__
+    volumes:
+      - db-data:/var/lib/mysql
+  joomla:
+    image: joomla:5-apache
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      JOOMLA_DB_TYPE: mysqli
+      JOOMLA_DB_HOST: db:3306
+      JOOMLA_DB_NAME: joomla
+      JOOMLA_DB_USER: joomla
+      JOOMLA_DB_PASSWORD: __PODHOST_SECRET_JOOMLA_DB__
+      JOOMLA_ADMIN_USERNAME: admin
+      JOOMLA_ADMIN_PASSWORD: __PODHOST_SECRET_JOOMLA_ADMIN__
+      JOOMLA_ADMIN_EMAIL: admin@example.invalid
+    volumes:
+      - site-data:/var/www/html
+volumes:
+  db-data:
+  site-data:

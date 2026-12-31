@@ -1,0 +1,41 @@
+{{define "content"}}
+<h1>Application templates</h1>
+<p class="muted">Deploy a preconfigured Compose stack or save your own Compose YAML for reuse. Template credentials marked <code>__PODHOST_SECRET_…__</code> are generated separately for each deployment.</p>
+
+<section class="card">
+  <h2>Available templates</h2>
+  {{if .AppTemplates}}
+  <table>
+    <thead><tr><th>Template</th><th>Type</th><th>Description</th></tr></thead>
+    <tbody>
+    {{range .AppTemplates}}
+      <tr>
+        <td><a href="/templates/{{.Name}}">{{.Title}}</a></td>
+        <td>{{if .BuiltIn}}Built-in{{else}}Custom{{end}}</td>
+        <td>{{.Description}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No templates are available.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>Create a custom template</h2>
+  <form method="post" action="/templates" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Template name (2–31 characters: lowercase letters, numbers, hyphens)
+      <input name="name" pattern="[a-z][a-z0-9-]{1,30}" value="{{.Form.name}}" placeholder="e.g. my-stack" required>
+    </label>
+    <label>Title <input name="title" maxlength="80" value="{{.Form.title}}" placeholder="My application stack" required></label>
+    <label>Description <input name="description" maxlength="500" value="{{.Form.description}}"></label>
+    <label>Compose YAML
+      <textarea class="code" name="compose" rows="16" spellcheck="false" required>{{.Form.compose}}</textarea>
+    </label>
+    <button type="submit">Save template</button>
+  </form>
+  {{template "composeHelp"}}
+</section>
+{{end}}

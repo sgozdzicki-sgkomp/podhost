@@ -2,7 +2,17 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: podhost
 
 Files: *
-Copyright: Podhost Maintainers
-License: Proprietary
- TODO: add the correct license (e.g. GPL-3+ or MIT) and update the license field
- w packaging/nfpm.yaml.
+Copyright: 2026 Podhost contributors
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the
+ Free Software Foundation, either version 3 of the License, or (at your
+ option) any later version.
+ .
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+ .
+ A copy of the GNU General Public License is provided in the LICENSE file
+ and at /usr/share/common-licenses/GPL-3.

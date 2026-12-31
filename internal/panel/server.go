@@ -66,7 +66,7 @@ func NewServer(cfg Config, a Agent) (*Server, error) {
 		"cmdText":    commandText,
 		"date":       func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") },
 	}
-	for _, p := range []string{"login", "accounts", "account", "me", "error", "containers", "container", "shell", "projects", "project", "storage"} {
+	for _, p := range []string{"login", "accounts", "account", "me", "error", "containers", "container", "shell", "projects", "project", "storage", "templates", "template"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/base.html", "templates/compose_help.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -113,6 +113,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /accounts/{name}", s.authed(agent.RoleAdmin, s.accountPage))
 	mux.HandleFunc("POST /accounts/{name}/limits", s.authed(agent.RoleAdmin, s.accountLimits))
 	mux.HandleFunc("POST /accounts/{name}/password", s.authed(agent.RoleAdmin, s.accountPassword))
+	mux.HandleFunc("POST /accounts/{name}/domains", s.authed(agent.RoleAdmin, s.accountDomainAssign))
+	mux.HandleFunc("POST /accounts/{name}/domains/{domain}/delete", s.authed(agent.RoleAdmin, s.accountDomainRemove))
 	mux.HandleFunc("POST /accounts/{name}/delete", s.authed(agent.RoleAdmin, s.accountDelete))
 
 	mux.HandleFunc("GET /containers", s.authed(agent.RoleCustomer, s.containersPage))
@@ -130,6 +132,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /storage", s.authed(agent.RoleCustomer, s.storagePage))
 	mux.HandleFunc("POST /storage", s.authed(agent.RoleCustomer, s.storageCreate))
 	mux.HandleFunc("POST /storage/{name}/delete", s.authed(agent.RoleCustomer, s.storageDelete))
+
+	mux.HandleFunc("GET /templates", s.authed(agent.RoleCustomer, s.templatesPage))
+	mux.HandleFunc("POST /templates", s.authed(agent.RoleCustomer, s.templateCreate))
+	mux.HandleFunc("GET /templates/{name}", s.authed(agent.RoleCustomer, s.templatePage))
+	mux.HandleFunc("POST /templates/{name}", s.authed(agent.RoleCustomer, s.templateAction))
+	mux.HandleFunc("POST /templates/{name}/delete", s.authed(agent.RoleCustomer, s.templateDelete))
 
 	mux.HandleFunc("GET /projects", s.authed(agent.RoleCustomer, s.projectsPage))
 	mux.HandleFunc("POST /projects", s.authed(agent.RoleCustomer, s.projectCreate))
@@ -259,6 +267,9 @@ type pageData struct {
 	Containers    []agent.ContainerInfo
 	Container     *agent.ContainerInfo
 	SharedVolumes []agent.SharedVolume
+	Domains       []agent.DomainInfo
+	AppTemplates  []agent.AppTemplate
+	AppTemplate   *agent.AppTemplate
 	Logs          *agent.ContainerLogs
 	Refresh       bool              // Refresh the page while a container is starting or stopping.
 	Form          map[string]string // Form values to retain after validation errors.
@@ -453,6 +464,31 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, sess *S
 		} else {
 			sess.setFlash("ok", "Password changed.")
 		}
+	}
+	http.Redirect(w, r, "/accounts/"+url.PathEscape(name), http.StatusSeeOther)
+}
+
+func (s *Server) accountDomainAssign(w http.ResponseWriter, r *http.Request, sess *Session) {
+	name := r.PathValue("name")
+	_, err := s.agent.AssignDomain(r.Context(), name, agent.AssignDomainRequest{
+		Domain:  strings.TrimSpace(r.PostFormValue("domain")),
+		TLSCert: strings.TrimSpace(r.PostFormValue("tls_cert")),
+		TLSKey:  strings.TrimSpace(r.PostFormValue("tls_key")),
+	})
+	if err != nil {
+		sess.setFlash("err", userMessage(err))
+	} else {
+		sess.setFlash("ok", "Domain assigned to account.")
+	}
+	http.Redirect(w, r, "/accounts/"+url.PathEscape(name), http.StatusSeeOther)
+}
+
+func (s *Server) accountDomainRemove(w http.ResponseWriter, r *http.Request, sess *Session) {
+	name, domain := r.PathValue("name"), r.PathValue("domain")
+	if err := s.agent.RemoveDomain(r.Context(), name, domain); err != nil {
+		sess.setFlash("err", userMessage(err))
+	} else {
+		sess.setFlash("ok", "Domain removed from account.")
 	}
 	http.Redirect(w, r, "/accounts/"+url.PathEscape(name), http.StatusSeeOther)
 }

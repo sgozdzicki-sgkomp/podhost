@@ -24,9 +24,14 @@ sudo curl $S http://localhost/healthz
 | --- | --- | --- |
 | `GET` | `/healthz` | Health check; returns `ok`. |
 | `GET`, `POST` | `/v1/accounts/{name}/containers` | List or create a container. Create body: `{"name","image","env","data_path","command":["arg",...],"interactive","start"}`. |
-| `PUT`, `DELETE` | `/v1/accounts/{name}/containers/{container}/public` | Enable or remove public HTTP access. PUT body: `{"container_port":80}`; the agent allocates the loopback-only host port and hostname. |
+| `PUT`, `DELETE` | `/v1/accounts/{name}/containers/{container}/public` | Enable or remove public HTTP access. PUT body: `{"container_port":80,"domain":"example.com","subdomain":"app"}`; domain and subdomain may be omitted to use the generated hostname. The agent allocates the loopback-only host port. |
 | `GET`, `POST` | `/v1/accounts/{name}/shared-volumes` | List or create account-scoped shared storage. Create body: `{"name"}`. |
 | `DELETE` | `/v1/accounts/{name}/shared-volumes/{volume}` | Delete a shared volume; deletion is rejected while a registered container uses it. |
+| `GET` | `/v1/accounts/{name}/domains` | List the account's assigned custom domains and the configured default application domain. |
+| `POST` | `/v1/accounts/{name}/domains` | Assign a domain. Body: `{"domain","tls_cert","tls_key"}`; certificate and key are optional together and must form a wildcard certificate for the domain. |
+| `DELETE` | `/v1/accounts/{name}/domains/{domain}` | Remove a custom domain; rejected while a registered public route uses it. |
+| `GET`, `POST` | `/v1/accounts/{name}/app-templates` | List built-in and account-private custom Compose templates, or save a custom template. Save body: `{"name","title","description","compose"}`. |
+| `DELETE` | `/v1/accounts/{name}/app-templates/{template}` | Delete a custom template. Built-in templates cannot be deleted. |
 | `GET` | `/v1/accounts/{name}/containers/{container}` | Get container details and state. |
 | `POST` | `/v1/accounts/{name}/containers/{container}/{start\|stop\|restart}` | Start, stop, or restart a container. Start and restart are asynchronous. |
 | `DELETE` | `/v1/accounts/{name}/containers/{container}[?purge_data=true]` | Delete a container; optionally delete its data volume. |

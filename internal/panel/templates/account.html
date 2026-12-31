@@ -41,6 +41,43 @@
 {{end}}
 </div>
 
+<section class="card">
+  <h2>Assigned domains</h2>
+  {{if .Domains}}
+  <table>
+    <thead><tr><th>Domain</th><th>TLS</th><th>Action</th></tr></thead>
+    <tbody>
+    {{range .Domains}}
+      <tr>
+        <td><code>{{.Domain}}</code></td>
+        <td>{{if .TLSCert}}Wildcard certificate configured{{else}}Caddy automatic TLS or HTTP{{end}}</td>
+        <td>
+          <form class="inline" method="post" action="/accounts/{{$.Account.Name}}/domains/{{.Domain}}/delete">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button type="submit" class="secondary">Remove</button>
+          </form>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No custom domains are assigned to this account.</p>{{end}}
+  <form method="post" action="/accounts/{{.Name}}/domains" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Domain <input name="domain" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+" placeholder="example.com" required></label>
+    <div class="grid2">
+      <label>Wildcard certificate path (Nginx/Apache, optional)
+        <input name="tls_cert" placeholder="/etc/podhost/certs/example.com.crt">
+      </label>
+      <label>Matching private key path
+        <input name="tls_key" placeholder="/etc/podhost/certs/example.com.key">
+      </label>
+    </div>
+    <p class="muted">The certificate must cover <code>*.domain</code>. Caddy manages TLS automatically; leave both paths empty for Caddy or HTTP-only access.</p>
+    <button type="submit">Assign domain</button>
+  </form>
+</section>
+
 <section class="card danger">
   <h2>Delete account</h2>
   <form method="post" action="/accounts/{{.Name}}/delete" autocomplete="off">

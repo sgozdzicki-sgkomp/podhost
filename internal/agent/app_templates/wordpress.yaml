@@ -1,0 +1,26 @@
+services:
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: __PODHOST_SECRET_WP_DB__
+      MARIADB_ROOT_PASSWORD: __PODHOST_SECRET_WP_ROOT__
+    volumes:
+      - db-data:/var/lib/mysql
+  wordpress:
+    image: wordpress:php8.3-apache
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: __PODHOST_SECRET_WP_DB__
+      WORDPRESS_DB_NAME: wordpress
+    volumes:
+      - site-data:/var/www/html
+volumes:
+  db-data:
+  site-data:

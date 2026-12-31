@@ -1,0 +1,27 @@
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ghost
+      MYSQL_USER: ghost
+      MYSQL_PASSWORD: __PODHOST_SECRET_GHOST_DB__
+      MYSQL_ROOT_PASSWORD: __PODHOST_SECRET_GHOST_ROOT__
+    volumes:
+      - db-data:/var/lib/mysql
+  ghost:
+    image: ghost:5
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      database__client: mysql
+      database__connection__host: db
+      database__connection__user: ghost
+      database__connection__password: __PODHOST_SECRET_GHOST_DB__
+      database__connection__database: ghost
+    volumes:
+      - site-data:/var/lib/ghost/content
+volumes:
+  db-data:
+  site-data:

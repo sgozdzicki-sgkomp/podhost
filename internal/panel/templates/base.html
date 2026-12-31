@@ -13,7 +13,7 @@
   <a class="brand" href="/">Podhost</a>
   {{if .User}}
   <nav>
-    {{if eq .Role "admin"}}<a href="/accounts">Accounts</a>{{else}}<a href="/containers">Containers</a><a href="/projects">Projects</a><a href="/storage">Storage</a><a href="/me">My account</a>{{end}}
+    {{if eq .Role "admin"}}<a href="/accounts">Accounts</a>{{else}}<a href="/containers">Containers</a><a href="/projects">Projects</a><a href="/templates">App templates</a><a href="/storage">Storage</a><a href="/me">My account</a>{{end}}
   </nav>
   <form class="inline" method="post" action="/logout">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -26,7 +26,7 @@
   {{with .Flash}}<div class="flash {{.Kind}}" role="status">{{.Text}}</div>{{end}}
   {{template "content" .}}
 </main>
-<footer>podhost {{.Version}}</footer>
+<footer>Podhost {{.Version}} · Copyright © 2026 Podhost contributors · GPL-3.0-or-later · No warranty · <a href="https://www.gnu.org/licenses/gpl-3.0.txt">License text</a></footer>
 {{block "scripts" .}}{{end}}
 </body>
 </html>{{end}}

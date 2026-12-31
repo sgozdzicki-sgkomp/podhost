@@ -2,7 +2,8 @@
 
 The panel provides system-password sign-in, account administration, resource
 limits, password changes, container and project management, account-shared
-storage, logs, and a browser terminal. It runs as the unprivileged `podhost`
+storage, application templates, assigned domains, logs, and a browser
+terminal. It runs as the unprivileged `podhost`
 system user and delegates host operations to `podhost-agent` over its Unix socket (see the
 [agent API reference](agent-api.md)).
 
@@ -48,6 +49,10 @@ The endpoint returns `ok` when the panel is available.
 The customer account name is taken from the session and is never accepted from
 the customer's request when accessing their resources. Administrators manage
 accounts, not customer containers.
+
+Administrators assign customer application domains on an account's detail page.
+Customers choose a subdomain when enabling public access. See the
+[domains and templates guide](domains-and-templates.md) for DNS and TLS details.
 
 ## HTTPS and reverse proxy
 
