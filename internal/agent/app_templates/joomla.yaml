@@ -15,11 +15,13 @@ services:
     depends_on:
       - db
     environment:
+      JOOMLA_SITE_NAME: My Joomla Site
       JOOMLA_DB_TYPE: mysqli
       JOOMLA_DB_HOST: db:3306
       JOOMLA_DB_NAME: joomla
       JOOMLA_DB_USER: joomla
       JOOMLA_DB_PASSWORD: __PODHOST_SECRET_JOOMLA_DB__
+      JOOMLA_ADMIN_USER: Joomla Administrator
       JOOMLA_ADMIN_USERNAME: admin
       JOOMLA_ADMIN_PASSWORD: __PODHOST_SECRET_JOOMLA_ADMIN__
       JOOMLA_ADMIN_EMAIL: admin@example.invalid
@@ -28,3 +30,14 @@ services:
 volumes:
   db-data:
   site-data:
+
+# Example shared volume: create `uploads` in the account's Storage page, then
+# merge this mount into a service's existing `volumes` list and declare it under
+# this file's top-level `volumes` section:
+#   services:
+#     app: # replace with an existing service name
+#       volumes:
+#         - uploads:/path/in/container
+#   volumes:
+#     uploads:
+#       external: true

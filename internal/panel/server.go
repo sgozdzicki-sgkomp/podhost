@@ -558,7 +558,7 @@ func userMessage(err error) string {
 		}
 	}
 	log.Printf("agent error: %v", err)
-	return "Internal error or agent unavailable. See: journalctl -u podhost-panel -u podhost-agent"
+	return "The request could not be completed. Please try again or contact your administrator."
 }
 
 func limitsText(l agent.Limits) string {

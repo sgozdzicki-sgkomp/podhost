@@ -20,8 +20,38 @@ func TestBuiltInAppTemplatesAreValidCompose(t *testing.T) {
 			if _, err := ParseCompose("test", []byte(template.Compose)); err != nil {
 				t.Fatalf("invalid Compose template: %v", err)
 			}
+			if !strings.Contains(template.Compose, "# Example shared volume:") ||
+				!strings.Contains(template.Compose, "#       external: true") {
+				t.Fatal("missing account-shared storage example")
+			}
 		})
 	}
+}
+
+func TestJoomlaTemplateIncludesRequiredSetupVariables(t *testing.T) {
+	template, err := builtinTemplate("joomla")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose, err := ParseCompose("test", []byte(template.Compose))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, container := range compose.Containers {
+		if container.Service != "joomla" {
+			continue
+		}
+		for key, want := range map[string]string{
+			"JOOMLA_SITE_NAME":  "My Joomla Site",
+			"JOOMLA_ADMIN_USER": "Joomla Administrator",
+		} {
+			if got := container.Env[key]; got != want {
+				t.Errorf("%s = %q, want %q", key, got, want)
+			}
+		}
+		return
+	}
+	t.Fatal("Joomla service is missing")
 }
 
 func TestCustomAppTemplatesAreAccountScoped(t *testing.T) {

@@ -24,3 +24,14 @@ services:
 volumes:
   db-data:
   site-data:
+
+# Example shared volume: create `uploads` in the account's Storage page, then
+# merge this mount into a service's existing `volumes` list and declare it under
+# this file's top-level `volumes` section:
+#   services:
+#     app: # replace with an existing service name
+#       volumes:
+#         - uploads:/path/in/container
+#   volumes:
+#     uploads:
+#       external: true

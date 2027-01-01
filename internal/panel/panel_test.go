@@ -591,6 +591,16 @@ func TestLimitsPasswordDeleteForms(t *testing.T) {
 	}
 }
 
+func TestUserMessageDoesNotExposeInternalErrors(t *testing.T) {
+	msg := userMessage(&APIError{Status: http.StatusInternalServerError, Message: "database connection secret"})
+	if strings.Contains(msg, "journalctl") || strings.Contains(msg, "database connection secret") {
+		t.Fatalf("internal error leaked to panel user: %q", msg)
+	}
+	if msg != "The request could not be completed. Please try again or contact your administrator." {
+		t.Fatalf("unexpected internal-error message: %q", msg)
+	}
+}
+
 func TestCustomerChangesOwnPassword(t *testing.T) {
 	e := newEnv(t)
 	e.a.accounts["alice"] = &agent.Account{Name: "alice", UID: 10000, Source: agent.SourceLocal, Home: "/home/alice"}
